@@ -1,8 +1,9 @@
 import { Stack } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, View } from "react-native";
-import { HEADER_ICON_SIZE } from "@/components/common/HeaderButton";
+import { Platform } from "react-native";
+import { clearHeaderStack } from "@/components/common/ClearHeader";
+import { HeaderGlyph } from "@/components/common/HeaderButton";
 import { HeaderIcon } from "@/components/common/HeaderIcon";
 import { MiniPlayerTabContent } from "@/components/music/MiniPlayerTabContent";
 import { PlatformDropdown } from "@/components/PlatformDropdown";
@@ -11,6 +12,7 @@ import {
   stackScreenOptions,
   watchlistSheetScreenOptions,
 } from "@/components/stacks/NestedTabPageStack";
+import { HEADER_TRANSPARENT } from "@/constants/Header";
 import { useSettings } from "@/utils/atoms/settings";
 
 // Deep entries into this tab — the home "See All" button, or tapping a library /
@@ -169,13 +171,16 @@ export default function IndexLayout() {
 
   return (
     <MiniPlayerTabContent>
-      <Stack screenOptions={stackScreenOptions}>
+      <Stack
+        screenOptions={stackScreenOptions}
+        screenLayout={clearHeaderStack.screenLayout}
+      >
         <Stack.Screen
           name='index'
           options={{
             headerShown: !Platform.isTV,
-            headerTitle: t("tabs.library"),
-            headerTransparent: Platform.OS === "ios",
+            title: t("tabs.library"),
+            headerTransparent: HEADER_TRANSPARENT,
             headerShadowVisible: false,
             headerRight: () =>
               !pluginSettings?.libraryOptions?.locked &&
@@ -184,14 +189,9 @@ export default function IndexLayout() {
                   open={dropdownOpen}
                   onOpenChange={setDropdownOpen}
                   trigger={
-                    <View
-                      style={{
-                        height: HEADER_ICON_SIZE,
-                        width: HEADER_ICON_SIZE,
-                      }}
-                    >
+                    <HeaderGlyph>
                       <HeaderIcon name='more' />
-                    </View>
+                    </HeaderGlyph>
                   }
                   title={t("library.options.display")}
                   groups={dropdownGroups}
@@ -204,7 +204,7 @@ export default function IndexLayout() {
           options={{
             title: "",
             headerShown: !Platform.isTV,
-            headerTransparent: Platform.OS === "ios",
+            headerTransparent: HEADER_TRANSPARENT,
             headerShadowVisible: false,
           }}
         />
@@ -213,7 +213,7 @@ export default function IndexLayout() {
           options={{
             title: t("upcoming.title"),
             headerShown: !Platform.isTV,
-            headerTransparent: Platform.OS === "ios",
+            headerTransparent: HEADER_TRANSPARENT,
             headerShadowVisible: false,
           }}
         />
@@ -230,7 +230,7 @@ export default function IndexLayout() {
           options={{
             title: "",
             headerShown: !Platform.isTV,
-            headerTransparent: Platform.OS === "ios",
+            headerTransparent: HEADER_TRANSPARENT,
             headerShadowVisible: false,
           }}
         />

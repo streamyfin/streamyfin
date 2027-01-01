@@ -5,6 +5,7 @@ import { ListGroup } from "@/components/list/ListGroup";
 import { ListItem } from "@/components/list/ListItem";
 import { CustomLinksGroup } from "@/components/more/CustomLinksGroup";
 import useRouter from "@/hooks/useAppRouter";
+import { useClearHeader } from "@/hooks/useClearHeader";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { userAtom } from "@/providers/JellyfinProvider";
 import { useSettings } from "@/utils/atoms/settings";
@@ -17,6 +18,7 @@ export const MoreMenu: React.FC = () => {
   const { t } = useTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const header = useClearHeader();
   const { settings } = useSettings();
   const user = useAtomValue(userAtom);
 
@@ -26,6 +28,7 @@ export const MoreMenu: React.FC = () => {
   return (
     <ScrollView
       contentInsetAdjustmentBehavior='automatic'
+      onScroll={header.onScroll}
       contentContainerStyle={{
         paddingLeft: insets.left,
         paddingRight: insets.right,
@@ -33,7 +36,9 @@ export const MoreMenu: React.FC = () => {
     >
       <View
         className='p-4 flex flex-col gap-y-4'
-        style={{ paddingTop: Platform.OS === "android" ? 10 : 0 }}
+        style={{
+          paddingTop: Platform.OS === "android" ? header.inset + 10 : 0,
+        }}
       >
         <ListGroup title={t("more.your_media")}>
           <ListItem

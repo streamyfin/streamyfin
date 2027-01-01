@@ -8,6 +8,7 @@ import { Platform, StyleSheet, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import { LibraryItemCard } from "@/components/library/LibraryItemCard";
+import { useClearHeader } from "@/hooks/useClearHeader";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useSettings } from "@/utils/atoms/settings";
@@ -62,6 +63,7 @@ export const Libraries: React.FC = () => {
   }, [data, api, queryClient, user?.Id]);
 
   const insets = useSafeAreaInsets();
+  const header = useClearHeader();
 
   if (isLoading)
     return (
@@ -83,8 +85,9 @@ export const Libraries: React.FC = () => {
     <FlashList
       extraData={settings}
       contentInsetAdjustmentBehavior='automatic'
+      onScroll={header.onScroll}
       contentContainerStyle={{
-        paddingTop: Platform.OS === "android" ? 17 : 0,
+        paddingTop: Platform.OS === "android" ? header.inset + 17 : 0,
         paddingHorizontal: settings?.libraryOptions?.display === "row" ? 0 : 17,
         paddingBottom: 150,
         paddingLeft: insets.left + 17,

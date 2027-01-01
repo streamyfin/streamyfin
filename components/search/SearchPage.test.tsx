@@ -9,11 +9,13 @@ import {
 } from "@testing-library/react-native";
 import i18next from "i18next";
 import { getDefaultStore } from "jotai";
+import type { ReactNode } from "react";
 import { initReactI18next } from "react-i18next";
 import SearchPage from "@/app/(auth)/(tabs)/(search)/index";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
+import { stubReactNative } from "@/test-utils/reactNative";
 
 jest.mock("react-i18next", () =>
   jest.requireActual("@/test-utils/realI18next"),
@@ -28,13 +30,19 @@ const mockSearchBar: {
   placeholder?: string;
   onChangeText?: (e: { nativeEvent: { text: string } }) => void;
 } = {};
+const mockHeader: { title?: () => ReactNode } = {};
 jest.mock("expo-router", () => {
   const navigation = {
     setOptions: ({
       headerSearchBarOptions,
+      headerTitle,
     }: {
       headerSearchBarOptions?: typeof mockSearchBar;
-    }) => Object.assign(mockSearchBar, headerSearchBarOptions),
+      headerTitle?: () => ReactNode;
+    }) => {
+      Object.assign(mockSearchBar, headerSearchBarOptions);
+      mockHeader.title = headerTitle;
+    },
     addListener: () => () => {},
   };
   return {
@@ -122,6 +130,22 @@ describe("SearchPage", () => {
     await act(() => i18next.changeLanguage("fr"));
 
     expect(mockSearchBar.placeholder).toBe("Rechercher...");
+  });
+
+  // Android's own search bar has no fill to read it by over the results.
+  test("searches from a field in the header on Android", async () => {
+    stubReactNative({ OS: "android" });
+    await render(<SearchPage />, { wrapper: createPerfWrapper().Wrapper });
+    const api = getDefaultStore().get(apiAtom) as ReturnType<typeof makeApi>;
+    api.mock.reset();
+    api.mock.onAny().reply(() => new Promise(() => {}));
+    await render(mockHeader.title?.());
+    await fireEvent.changeText(screen.getByTestId("search-field"), "star");
+    expect(screen.getByTestId("search-field").props.value).toBe("star");
+
+    await fireEvent.press(screen.getByLabelText("home.settings.search.clear"));
+    expect(screen.getByTestId("search-field").props.value).toBe("");
+    stubReactNative({ OS: "ios" });
   });
 
   // The skeleton lies under the results. It stayed until the slowest of the

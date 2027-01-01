@@ -9,6 +9,7 @@ import axios from "axios";
 import { useLocalSearchParams, useNavigation, useSegments } from "expo-router";
 import { useAtom } from "jotai";
 import {
+  type RefObject,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -24,6 +25,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import type { SearchBarCommands } from "react-native-screens";
 import { CardRow } from "@/components/cards/CardRow";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
@@ -31,6 +33,10 @@ import {
   getItemNavigation,
   TouchableItemRouter,
 } from "@/components/common/TouchableItemRouter";
+import {
+  HeaderSearchField,
+  type HeaderSearchFieldRef,
+} from "@/components/search/HeaderSearchField";
 import { LoadingSkeleton } from "@/components/search/LoadingSkeleton";
 import { SearchItemWrapper } from "@/components/search/SearchItemWrapper";
 import { SearchSortMenu } from "@/components/search/SearchSortMenu";
@@ -52,8 +58,10 @@ import {
   SeerrIndexPage,
   SeerrSearchSort,
 } from "@/components/seerr/SeerrIndexPage";
+import { Colors } from "@/constants/Colors";
 import { SEARCH_RESULT_LIMIT } from "@/constants/Search";
 import useRouter from "@/hooks/useAppRouter";
+import { useClearHeader } from "@/hooks/useClearHeader";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useSeerr } from "@/hooks/useSeerr";
 import { useServerVersion } from "@/hooks/useServerVersion";
@@ -95,6 +103,7 @@ const SEARCH_ARTWORK_SIZE = 112;
 export default function SearchPage() {
   const params = useLocalSearchParams();
   const insets = useSafeAreaInsets();
+  const header = useClearHeader();
   const router = useRouter();
   const { showItemActions } = useTVItemActionModal();
   const { showOptions } = useTVOptionModal();
@@ -324,33 +333,31 @@ export default function SearchPage() {
     [api, user?.Id],
   );
 
-  type HeaderSearchBarRef = {
-    focus: () => void;
-    blur: () => void;
-    setText: (text: string) => void;
-    clearText: () => void;
-    cancelSearch: () => void;
-  };
-
-  const searchBarRef = useRef<HeaderSearchBarRef>(null);
+  // What the page asks of it, which iOS's bar can do too.
+  const searchBarRef = useRef<HeaderSearchFieldRef>(null);
   const navigation = useNavigation();
   // Covered by components/search/SearchPage.test.tsx.
   useLayoutEffect(() => {
+    const onChangeText = (text: string) => {
+      router.setParams({ q: "" });
+      setSearch(text);
+    };
+    if (Platform.OS === "android") {
+      navigation.setOptions({
+        headerTitle: () => (
+          <HeaderSearchField ref={searchBarRef} onChangeText={onChangeText} />
+        ),
+      });
+      return;
+    }
     navigation.setOptions({
       headerSearchBarOptions: {
-        ref: searchBarRef,
+        ref: searchBarRef as RefObject<SearchBarCommands | null>,
         placeholder: t("search.search"),
-        onChangeText: (e: any) => {
-          router.setParams({ q: "" });
-          setSearch(e.nativeEvent.text);
-        },
+        onChangeText: (e: any) => onChangeText(e.nativeEvent.text),
         hideWhenScrolling: false,
         autoFocus: false,
-        // Android: color of the user-typed text (was dark and unreadable on the dark header)
-        textColor: "#fff",
-        // Android: placeholder and icon color
-        hintTextColor: "#fff",
-        headerIconColor: "#fff",
+        textColor: Colors.white,
       },
     });
   }, [navigation, t]);
@@ -856,8 +863,13 @@ export default function SearchPage() {
     <ScrollView
       keyboardDismissMode='on-drag'
       contentInsetAdjustmentBehavior='automatic'
+      onScroll={header.onScroll}
       refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={refresh} />
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={refresh}
+          progressViewOffset={header.refreshOffset}
+        />
       }
       contentContainerStyle={{
         paddingLeft: insets.left,
@@ -867,7 +879,9 @@ export default function SearchPage() {
     >
       <View
         className='flex flex-col'
-        style={{ paddingTop: Platform.OS === "android" ? 10 : 0 }}
+        style={{
+          paddingTop: Platform.OS === "android" ? header.inset + 10 : 0,
+        }}
       >
         {/* The tabs come with Seerr; the sort with any search, so the Library
             results sort without Seerr too. */}

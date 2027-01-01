@@ -1,5 +1,6 @@
 import { Stack } from "expo-router";
 import { useTranslation } from "react-i18next";
+import { clearHeaderStack } from "@/components/common/ClearHeader";
 import { MiniPlayerTabContent } from "@/components/music/MiniPlayerTabContent";
 import {
   commonScreenOptions,
@@ -18,7 +19,10 @@ export default function PinnedLibraryLayout() {
 
   return (
     <MiniPlayerTabContent>
-      <Stack screenOptions={stackScreenOptions}>
+      <Stack
+        screenOptions={stackScreenOptions}
+        screenLayout={clearHeaderStack.screenLayout}
+      >
         <Stack.Screen name='index' options={commonScreenOptions} />
         <Stack.Screen name='[libraryId]' options={commonScreenOptions} />
         <Stack.Screen

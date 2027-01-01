@@ -2,6 +2,7 @@ import { HeaderHeightContext } from "expo-router/react-navigation";
 import { useContext } from "react";
 import { Platform } from "react-native";
 import { CHIP_ROW_HEIGHT } from "@/components/common/ChipRow";
+import { useClearHeaderInset } from "@/hooks/useClearHeader";
 
 /**
  * Where the chips of a `ChipTabBar` start and end, from the top of the page.
@@ -11,7 +12,7 @@ import { CHIP_ROW_HEIGHT } from "@/components/common/ChipRow";
 export const useChipTabsInset = () => {
   // Not useHeaderHeight, which throws where there is no header.
   const headerHeight = useContext(HeaderHeightContext) ?? 0;
-  // iOS draws the page under its transparent header, Android below its own.
-  const top = Platform.OS === "ios" ? headerHeight : 0;
+  const androidInset = useClearHeaderInset();
+  const top = Platform.OS === "ios" ? headerHeight : androidInset;
   return { top, bottom: top + CHIP_ROW_HEIGHT };
 };

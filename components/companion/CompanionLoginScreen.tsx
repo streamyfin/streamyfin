@@ -24,6 +24,7 @@ import { Text } from "@/components/common/Text";
 import { PinInput } from "@/components/inputs/PinInput";
 import { NO_KEYBOARD_TOOLBAR } from "@/constants/Keyboard";
 import useRouter from "@/hooks/useAppRouter";
+import { useClearHeaderInset } from "@/hooks/useClearHeader";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import {
   approveQuickConnectCode,
@@ -82,7 +83,8 @@ export const CompanionLoginScreen: React.FC = () => {
   const toolbarId = `${NO_KEYBOARD_TOOLBAR}-${instanceId}`;
   // The home stack draws a transparent header over the screen on iOS.
   const headerHeight = useContext(HeaderHeightContext) ?? 0;
-  const headerInset = Platform.OS === "ios" ? headerHeight : 0;
+  const androidInset = useClearHeaderInset();
+  const headerInset = Platform.OS === "ios" ? headerHeight : androidInset;
 
   const server = serverLabel(api?.basePath ?? "");
 

@@ -149,3 +149,42 @@ describe("tv tab index screens", () => {
     expect(options.headerTransparent).toBe(true);
   });
 });
+
+// Android's header is clear on every page, with a fill behind each button. iOS
+// keeps the system's own, and a TV shows none.
+describe("the header of every page", () => {
+  const optionsOn = (platform: { OS: "ios" | "android"; isTV?: boolean }) =>
+    requireOnPlatform(platform, () => {
+      const stack = require("@/components/stacks/NestedTabPageStack");
+      const { clearHeaderStack } = require("@/components/common/ClearHeader");
+      return {
+        stack: stack.stackScreenOptions,
+        pages: Object.values(stack.nestedTabPageScreenOptions) as NonNullable<
+          ScreenProps["options"]
+        >[],
+        layout: clearHeaderStack.screenLayout,
+      };
+    });
+
+  test("is clear on Android, and draws its own back button and title", () => {
+    const { stack, pages, layout } = optionsOn({ OS: "android" });
+    expect(stack).toMatchObject({
+      headerTransparent: true,
+      headerLeft: expect.any(Function),
+      headerTitle: expect.any(Function),
+    });
+    expect(pages.every((page) => page.headerTransparent)).toBe(true);
+    expect(layout).toBeDefined();
+  });
+
+  test.each([
+    { OS: "ios" },
+    { OS: "ios", isTV: true },
+    { OS: "android", isTV: true },
+  ] as const)("is the system's own on %j", (platform) => {
+    const { stack, layout } = optionsOn(platform);
+    expect(stack).not.toHaveProperty("headerLeft");
+    expect(stack).not.toHaveProperty("headerTitle");
+    expect(layout).toBeUndefined();
+  });
+});

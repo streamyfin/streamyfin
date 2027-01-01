@@ -2,8 +2,9 @@ import { Stack } from "expo-router";
 import type { TFunction } from "i18next";
 import type { ComponentProps } from "react";
 import { Platform } from "react-native";
-import { HeaderBackButton } from "@/components/common/HeaderBacking";
+import { clearHeaderStack } from "@/components/common/ClearHeader";
 import { Colors } from "@/constants/Colors";
+import { HEADER_TRANSPARENT } from "@/constants/Header";
 
 type ICommonScreenOptions = ComponentProps<typeof Stack.Screen>["options"];
 
@@ -14,10 +15,11 @@ const HAS_SCROLL_EDGE_EFFECT =
 /**
  * Applied via `<Stack screenOptions={...}>` in every tab layout.
  *
- * The native stack renders its own back button, aligned by UIKit / the Android
- * Toolbar, so screens must never supply a custom `headerLeft` just to go back —
- * that is what knocked every header out of alignment. These two options are all
- * it takes to match the app's look: a white chevron with no back title.
+ * iOS draws its own back button, aligned by UIKit, so screens must never supply
+ * a custom `headerLeft` just to go back — that is what knocked every header out
+ * of alignment. These two options are all it takes to match the app's look: a
+ * white chevron with no back title. Android's comes from `clearHeaderStack`,
+ * for every page at once.
  *
  * What scrolls under the transparent bar is blurred by the system, never by a
  * scrim of our own: the scroll edge effect on iOS 26 and later, and before that
@@ -32,6 +34,7 @@ export const stackScreenOptions: ICommonScreenOptions = {
   headerLargeStyle: { backgroundColor: "transparent" },
   // Left to itself the system ends the blur in a hard line under a title.
   scrollEdgeEffects: { top: "soft" },
+  ...clearHeaderStack.screenOptions,
   // On TV, UINavigationController must never lay out its opaque bar: it first
   // frames the stack at the bar's 104pt height, then relayouts full-screen,
   // which is the visible upward jump on tab mount.
@@ -49,26 +52,9 @@ export const tvTabIndexScreenOptions: ICommonScreenOptions = {
 export const commonScreenOptions: ICommonScreenOptions = {
   title: "",
   headerShown: !Platform.isTV,
-  headerTransparent: Platform.OS === "ios",
+  headerTransparent: HEADER_TRANSPARENT,
   headerShadowVisible: false,
 };
-
-/** Pages whose picture goes up under the header, on Android too. */
-const pictureScreenOptions: ICommonScreenOptions = {
-  ...commonScreenOptions,
-  ...(Platform.OS === "android" && !Platform.isTV
-    ? {
-        headerTransparent: true,
-        headerStyle: { backgroundColor: "transparent" },
-        // The exception to the rule above: the page puts a pill behind its
-        // buttons, and the Toolbar's arrow neither takes one nor lines up.
-        headerLeft: ({ canGoBack }) =>
-          canGoBack ? <HeaderBackButton /> : null,
-      }
-    : {}),
-};
-
-const pictureRoutes = ["items/page", "series/[id]"];
 
 const routes = [
   "persons/[personId]",
@@ -92,19 +78,15 @@ const routes = [
 ];
 
 export const nestedTabPageScreenOptions: Record<string, ICommonScreenOptions> =
-  Object.fromEntries(
-    routes.map((route) => [
-      route,
-      pictureRoutes.includes(route)
-        ? pictureScreenOptions
-        : commonScreenOptions,
-    ]),
-  );
+  Object.fromEntries(routes.map((route) => [route, commonScreenOptions]));
 
 const watchlistSheetOptions: ICommonScreenOptions = {
   presentation: "modal",
   headerShown: !Platform.isTV,
-  headerStyle: { backgroundColor: Colors.surface },
+  // Android's header is clear, and the sheet behind it has the same color.
+  headerStyle: {
+    backgroundColor: Platform.OS === "android" ? "transparent" : Colors.surface,
+  },
   headerTintColor: Colors.foreground,
   contentStyle: { backgroundColor: Colors.surface },
 };

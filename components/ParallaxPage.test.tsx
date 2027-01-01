@@ -3,21 +3,18 @@ import {
   HeaderHeightContext,
   NavigationContext,
 } from "expo-router/react-navigation";
+import { createStore, Provider } from "jotai";
+import type { ReactNode } from "react";
 import { StatusBar, StyleSheet, Text, View } from "react-native";
-import { Colors } from "@/constants/Colors";
+import { ClearHeaderContext } from "@/hooks/useClearHeader";
 import { stubReactNative } from "@/test-utils/reactNative";
-import type { HeaderBackingState } from "./common/HeaderBacking";
+import { scrolledPagesAtom } from "@/utils/atoms/scrolledPages";
 import { ParallaxScrollView } from "./ParallaxPage";
 
 jest.mock(
   "react-native-reanimated",
   () => jest.requireActual("@/test-utils/reanimated").reanimatedModule,
 );
-
-jest.mock("@/hooks/useAppRouter", () => ({
-  __esModule: true,
-  default: () => ({ back: () => {} }),
-}));
 
 const HEADER = 116;
 const PICTURE = 350;
@@ -46,20 +43,31 @@ const page = (
   </NavigationContext.Provider>
 );
 const show = (props?: Parameters<typeof page>[0]) => render(page(props));
-const scrollTo = (
-  y: number,
-  scrollView = screen.getByTestId("page").children[0],
-) =>
-  fireEvent.scroll(scrollView as never, {
+
+const PAGE = "items/page-1";
+/** The same under Android's clear header, which reads whether it is scrolled. */
+const showOnAndroid = async (props?: Parameters<typeof page>[0]) => {
+  stubReactNative({ OS: "android" });
+  const store = createStore();
+  const view = await render(page(props), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <Provider store={store}>
+        <ClearHeaderContext.Provider value={PAGE}>
+          {children}
+        </ClearHeaderContext.Provider>
+      </Provider>
+    ),
+  });
+  return { ...view, isScrolled: () => store.get(scrolledPagesAtom).has(PAGE) };
+};
+const scrollTo = (y: number) =>
+  fireEvent.scroll(screen.getByTestId("page").children[0] as never, {
     nativeEvent: {
       contentOffset: { x: 0, y },
       contentSize: { width: 400, height: 2000 },
       layoutMeasurement: { width: 400, height: 800 },
     },
   });
-const header = (backgroundColor: string) => ({
-  headerStyle: { backgroundColor },
-});
 const pictureBox = () =>
   StyleSheet.flatten(screen.getByTestId("picture").parent?.props.style);
 
@@ -97,57 +105,32 @@ describe("ParallaxScrollView", () => {
     expect(scale).toBe(1);
   });
 
-  test("Android's header turns black once the title is under it", async () => {
-    stubReactNative({ OS: "android" });
-    await show({ headerOverPicture: true });
-    expect(mockSetOptions).toHaveBeenLastCalledWith(header("transparent"));
+  test("Android's header hears of the scroll once the title is under it", async () => {
+    const { isScrolled } = await showOnAndroid();
+    await scrollTo(100);
+    expect(isScrolled()).toBe(false);
     await scrollTo(PICTURE);
-    expect(mockSetOptions).toHaveBeenLastCalledWith(header(Colors.black));
+    expect(isScrolled()).toBe(true);
     await scrollTo(0);
-    expect(mockSetOptions).toHaveBeenLastCalledWith(header("transparent"));
+    expect(isScrolled()).toBe(false);
   });
 
   // The picture is shorter on a phone held sideways, so the title is higher up.
   test("Android's header follows the title when the phone is turned", async () => {
-    stubReactNative({ OS: "android" });
-    const { rerender } = await show({ headerOverPicture: true });
+    const { isScrolled, rerender } = await showOnAndroid();
     await scrollTo(100);
-    expect(mockSetOptions).toHaveBeenLastCalledWith(header("transparent"));
-    await rerender(page({ headerOverPicture: true, headerHeight: 230 }));
-    expect(mockSetOptions).toHaveBeenLastCalledWith(header(Colors.black));
-    await rerender(page({ headerOverPicture: true }));
-    expect(mockSetOptions).toHaveBeenLastCalledWith(header("transparent"));
+    expect(isScrolled()).toBe(false);
+    await rerender(page({ headerHeight: 230 }));
+    expect(isScrolled()).toBe(true);
+    await rerender(page());
+    expect(isScrolled()).toBe(false);
   });
 
-  // On the black header it would show the page that passes behind.
-  test("Android's pill behind the buttons goes as the header turns black", async () => {
-    stubReactNative({ OS: "android" });
-    const headerBacking = {
-      target: { current: null },
-      opacity: { value: 1 },
-    } as unknown as HeaderBackingState;
-    await show({ headerOverPicture: true, headerBacking });
-    expect(headerBacking.opacity.value).toBe(1);
-    const { headerLeft } = mockSetOptions.mock.calls
-      .map(([options]) => options)
-      .find((options) => options.headerLeft);
-    expect(headerLeft({ canGoBack: true })).toBeTruthy();
-    expect(headerLeft({ canGoBack: false })).toBeNull();
-    // The page is inside what the pill blurs.
-    const [target] = screen.getByTestId("page").children;
-    await scrollTo(
-      PICTURE,
-      (target as unknown as { children: [never] }).children[0],
-    );
-    expect(headerBacking.opacity.value).toBe(0);
-  });
-
-  test("Android's clock is dark over a light picture, not on the black header", async () => {
-    stubReactNative({ OS: "android" });
+  test("Android's clock is dark over a light picture, not on the shade after it", async () => {
     const setBarStyle = jest
       .spyOn(StatusBar, "setBarStyle")
       .mockImplementation(() => {});
-    await show({ headerOverPicture: true, isClockOnLight: () => true });
+    await showOnAndroid({ isClockOnLight: () => true });
     expect(setBarStyle).toHaveBeenLastCalledWith("dark-content");
     await scrollTo(PICTURE);
     expect(setBarStyle).toHaveBeenLastCalledWith("light-content");
@@ -155,20 +138,37 @@ describe("ParallaxScrollView", () => {
   });
 
   test("Android's clock follows the picture as the page scrolls", async () => {
-    stubReactNative({ OS: "android" });
     const setBarStyle = jest
       .spyOn(StatusBar, "setBarStyle")
       .mockImplementation(() => {});
-    await show({
-      headerOverPicture: true,
-      isClockOnLight: (shift) => shift < 20,
-    });
+    await showOnAndroid({ isClockOnLight: (shift) => shift < 20 });
     expect(setBarStyle).toHaveBeenLastCalledWith("dark-content");
     // The picture moves a quarter of the way.
     await scrollTo(120);
     expect(setBarStyle).toHaveBeenLastCalledWith("light-content");
     await scrollTo(0);
     expect(setBarStyle).toHaveBeenLastCalledWith("dark-content");
+    setBarStyle.mockRestore();
+  });
+
+  // A white clock on a picture nobody measured could be white on white.
+  test("Android darkens only a picture it can't tell the lightness of", async () => {
+    await showOnAndroid();
+    expect(screen.getByTestId("picture-clock-shade")).toBeTruthy();
+    await screen.unmount();
+    await showOnAndroid({ isClockOnLight: () => false });
+    expect(screen.queryByTestId("picture-clock-shade")).toBeNull();
+  });
+
+  test("iOS keeps its picture and its clock as they are", async () => {
+    stubReactNative({ OS: "ios" });
+    const setBarStyle = jest
+      .spyOn(StatusBar, "setBarStyle")
+      .mockImplementation(() => {});
+    await show({ isClockOnLight: () => true });
+    await scrollTo(PICTURE);
+    expect(setBarStyle).not.toHaveBeenCalledWith("dark-content");
+    expect(screen.queryByTestId("picture-clock-shade")).toBeNull();
     setBarStyle.mockRestore();
   });
 

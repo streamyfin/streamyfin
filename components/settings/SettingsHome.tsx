@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Platform, ScrollView } from "react-native";
 import { SETTINGS_GROUP_GAP } from "@/constants/Settings";
 import { useAndroidKeyboardHeight } from "@/hooks/useAndroidKeyboardHeight";
+import { useClearHeader } from "@/hooks/useClearHeader";
 import { useDismissKeyboardOnLeave } from "@/hooks/useDismissKeyboardOnLeave";
 import { useNotificationsOffered } from "@/hooks/useNotificationsOffered";
 import {
@@ -56,6 +57,7 @@ const NO_NOTIFICATIONS: ReadonlySet<PageId> = new Set(["notifications"]);
 export const SettingsHome = () => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const header = useClearHeader();
   const bottomInset = useAdjustedListBottomInset();
   // Only once the server's plugin answered: an older one has no such screen.
   const hidden = useNotificationsOffered() ? NONE : NO_NOTIFICATIONS;
@@ -72,6 +74,7 @@ export const SettingsHome = () => {
   return (
     <ScrollView
       contentInsetAdjustmentBehavior='automatic'
+      onScroll={header.onScroll}
       // A result is set with the keyboard up, and the last one scrolls above it.
       keyboardShouldPersistTaps='handled'
       keyboardDismissMode='on-drag'
@@ -83,7 +86,7 @@ export const SettingsHome = () => {
         paddingLeft: insets.left + 16,
         paddingRight: insets.right + 16,
         paddingBottom: Math.max(bottomInset, keyboardHeight) + 16,
-        paddingTop: Platform.OS === "android" ? 10 : 0,
+        paddingTop: Platform.OS === "android" ? header.inset + 10 : 0,
         gap: SETTINGS_GROUP_GAP,
       }}
     >

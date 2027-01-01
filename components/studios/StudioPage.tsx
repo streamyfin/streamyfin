@@ -7,6 +7,7 @@ import { useCardGrid } from "@/components/cards/useCardGrid";
 import { LoadError } from "@/components/common/LoadError";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
+import { useClearHeader } from "@/hooks/useClearHeader";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useStudioItems } from "@/hooks/useStudioItems";
 
@@ -17,6 +18,7 @@ export const StudioPage: React.FC<{ studioId: string }> = ({ studioId }) => {
   const { t } = useTranslation();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  const header = useClearHeader();
   const { studio, items, isLoading, loadMore, retryLoad } =
     useStudioItems(studioId);
 
@@ -53,6 +55,7 @@ export const StudioPage: React.FC<{ studioId: string }> = ({ studioId }) => {
           </View>
         }
         contentInsetAdjustmentBehavior='automatic'
+        onScroll={header.onScroll}
         data={grid.data}
         renderItem={grid.renderItem}
         keyExtractor={grid.keyExtractor}
@@ -61,7 +64,7 @@ export const StudioPage: React.FC<{ studioId: string }> = ({ studioId }) => {
         onEndReachedThreshold={0.5}
         // The grid sizes its cards for the width between the side insets.
         contentContainerStyle={{
-          paddingTop: 16,
+          paddingTop: header.inset + 16,
           paddingBottom: 24,
           paddingLeft: insets.left,
           paddingRight: insets.right,

@@ -57,6 +57,7 @@ import {
 import { PlaylistOptionsSheet } from "@/components/music/PlaylistOptionsSheet";
 import { OUTGOING_LIST_OPACITY, TAB_HEIGHT } from "@/constants/Values";
 import useRouter from "@/hooks/useAppRouter";
+import { useClearHeader } from "@/hooks/useClearHeader";
 import { useLanguageFilters } from "@/hooks/useLanguageFilters";
 import { useLetterJump } from "@/hooks/useLetterJump";
 import {
@@ -1024,6 +1025,7 @@ const LibraryPage = () => {
 
   const insets = useSafeAreaInsets();
   const headerHeight = useHeaderHeight();
+  const header = useClearHeader();
   // The tabs and the filter bar, which the letter rail has to start below.
   const [listHeaderHeight, setListHeaderHeight] = useState(0);
 
@@ -1176,6 +1178,7 @@ const LibraryPage = () => {
             </View>
           }
           contentInsetAdjustmentBehavior='automatic'
+          onScroll={header.onScroll}
           scrollIndicatorInsets={{ top: hasTabs ? CHIP_ROW_HEIGHT : 0 }}
           data={grid.data}
           renderItem={grid.renderItem}
@@ -1215,6 +1218,7 @@ const LibraryPage = () => {
             ) : null
           }
           contentContainerStyle={{
+            paddingTop: header.inset,
             paddingBottom: 24,
             paddingLeft: insets.left,
             paddingRight: insets.right,
@@ -1228,11 +1232,11 @@ const LibraryPage = () => {
         <AlphabetRail
           active={jumpLetter}
           onSelect={jumpTo}
-          // Only iOS draws its bars over the list, a transparent header and
-          // a floating tab bar. On Android the screen ends where they begin,
-          // and clearing them again there left the rail centred too high.
+          // Both draw their header over the list, only iOS its tab bar too. On
+          // Android the screen ends where that begins, and clearing it again
+          // there left the rail centred too high.
           style={{
-            top: Platform.OS === "ios" ? headerHeight : 0,
+            top: Platform.OS === "ios" ? headerHeight : header.inset,
             bottom: Platform.OS === "ios" ? TAB_HEIGHT + insets.bottom : 0,
             right: insets.right,
           }}

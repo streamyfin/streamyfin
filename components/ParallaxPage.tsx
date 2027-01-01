@@ -9,7 +9,6 @@ import {
   type ReactElement,
   useContext,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
@@ -31,19 +30,11 @@ import Animated, {
   useAnimatedStyle,
   useScrollViewOffset,
   useSharedValue,
-  withTiming,
 } from "react-native-reanimated";
-import {
-  HeaderBackButton,
-  type HeaderBackingState,
-  HeaderBackingTarget,
-} from "@/components/common/HeaderBacking";
 import { Colors } from "@/constants/Colors";
 import { LOGO_HEIGHT } from "@/constants/Images";
-import {
-  HEADER_BACKING_FADE_MS,
-  PICTURE_OVERLAP,
-} from "@/constants/TintedPage";
+import { PICTURE_OVERLAP } from "@/constants/TintedPage";
+import { ClearHeaderContext, useHeaderScrolled } from "@/hooks/useClearHeader";
 import { useDarkClock } from "@/hooks/useDarkClock";
 import { useAdjustedListBottomInset } from "@/hooks/useSafeAreaInsets";
 import { withAlpha } from "@/utils/color";
@@ -76,13 +67,10 @@ interface Props extends ViewProps {
   episodePoster?: ReactElement;
   headerHeight?: number;
   onEndReached?: (() => void) | null | undefined;
-  /** Whether Android draws the picture under its header too, as iOS always does. */
-  headerOverPicture?: boolean;
-  /** What Android's header then has behind its buttons, shared with `headerRight`. */
-  headerBacking?: HeaderBackingState;
   /**
    * Whether the picture is light behind Android's clock, which is white by
-   * itself, once the page's scroll has moved it up by `shift`.
+   * itself, once the page's scroll has moved it up by `shift`. Without it the
+   * picture is a little darker there.
    */
   isClockOnLight?: (shift: number) => boolean;
   /** Colors the page fades to under its picture, on its way to black. */
@@ -100,6 +88,9 @@ const PICTURE_LAG = 0.75;
 /** Steps the picture's move is told in, or every scroll event draws the page. */
 const CLOCK_SHIFT_STEP = 8;
 
+/** Of the picture of a page that can't tell how light it is: Seerr's. */
+const CLOCK_SHADE_ALPHA = 0.45;
+
 /** How far above the end of the picture the highest title starts: a logo. */
 const TITLE_RISE = 90;
 
@@ -110,8 +101,6 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
   headerHeight = PARALLAX_HEADER_HEIGHT,
   logo,
   onEndReached,
-  headerOverPicture = false,
-  headerBacking,
   isClockOnLight,
   tint,
   ...props
@@ -143,25 +132,17 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
     );
     return () => cancelAnimationFrame(frame);
   }, [navigation]);
-  // iOS blurs what scrolls under the header by itself. Android does not, so its
-  // header turns black once the title gets there, as on the music pages.
+  // Android's clock is dark on a light picture, until the title gets there: what
+  // comes after it passes behind a shade instead.
   const [isTitleUnderHeader, setIsTitleUnderHeader] = useState(false);
-  const followsHeader =
-    headerOverPicture && Platform.OS === "android" && !Platform.isTV;
+  const followsHeader = useContext(ClearHeaderContext) !== null;
   const lastOffset = useRef(0);
   const titleOffset = headerHeight - TITLE_RISE - headerInset;
   // Turned, the phone moves the title without a scroll.
   useEffect(() => {
     setIsTitleUnderHeader(lastOffset.current > titleOffset);
   }, [titleOffset]);
-  useEffect(() => {
-    if (!followsHeader) return;
-    navigation?.setOptions({
-      headerStyle: {
-        backgroundColor: isTitleUnderHeader ? Colors.black : "transparent",
-      },
-    });
-  }, [navigation, followsHeader, isTitleUnderHeader]);
+  useHeaderScrolled(isTitleUnderHeader);
   const [pictureShift, setPictureShift] = useState(0);
   const isClockDark = useMemo(
     () =>
@@ -169,25 +150,6 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
     [followsHeader, isTitleUnderHeader, isClockOnLight, pictureShift],
   );
   useDarkClock(isClockDark);
-  // A link can put another title in this screen: the header stays, the page is
-  // a new one, and a blur keeps to the page it was made for.
-  const pageId = useId();
-  useEffect(() => {
-    if (!followsHeader || !headerBacking) return;
-    navigation?.setOptions({
-      headerLeft: ({ canGoBack }: { canGoBack?: boolean }) =>
-        canGoBack ? (
-          <HeaderBackButton key={pageId} backing={headerBacking} />
-        ) : null,
-    });
-  }, [navigation, followsHeader, headerBacking, pageId]);
-  // On the black header it would show the page that passes behind that.
-  useEffect(() => {
-    if (!headerBacking) return;
-    headerBacking.opacity.value = withTiming(isTitleUnderHeader ? 0 : 1, {
-      duration: HEADER_BACKING_FADE_MS,
-    });
-  }, [headerBacking, isTitleUnderHeader]);
   const scroll = useMemo(
     () => ({ offset: scrollOffset, view: scrollRef, origin: originRef }),
     [scrollOffset, scrollRef, originRef],
@@ -226,129 +188,144 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
 
   return (
     <View className='flex-1' {...props}>
-      <HeaderBackingTarget backing={followsHeader ? headerBacking : undefined}>
-        <Animated.ScrollView
-          style={{
-            position: "relative",
-          }}
-          ref={scrollRef}
-          contentInsetAdjustmentBehavior='automatic'
-          scrollEventThrottle={16}
-          onScroll={(e) => {
-            if (isCloseToBottom(e.nativeEvent)) onEndReached?.();
-            if (!followsHeader) return;
-            lastOffset.current = e.nativeEvent.contentOffset.y;
-            const isUnder = lastOffset.current > titleOffset;
-            setIsTitleUnderHeader(isUnder);
-            if (isUnder) return;
-            const shift = lastOffset.current * (1 - PICTURE_LAG);
-            setPictureShift(
-              Math.round(shift / CLOCK_SHIFT_STEP) * CLOCK_SHIFT_STEP,
-            );
-          }}
-        >
-          <Animated.View ref={originRef} collapsable={false} />
-          {logo && (
-            <View
-              style={{
-                top: headerHeight - topInset - 200,
-                height: LOGO_HEIGHT,
-              }}
-              className='absolute left-0 w-full z-40 px-4 flex justify-center items-center'
-            >
-              {logo}
-            </View>
-          )}
-
-          <Animated.View
-            style={[
-              {
-                height: headerHeight,
-                marginTop: -topInset,
-                backgroundColor: Colors.black,
-              },
-              headerAnimatedStyle,
-            ]}
-          >
-            {headerImage}
-          </Animated.View>
-
+      <Animated.ScrollView
+        style={{
+          position: "relative",
+        }}
+        ref={scrollRef}
+        contentInsetAdjustmentBehavior='automatic'
+        scrollEventThrottle={16}
+        onScroll={(e) => {
+          if (isCloseToBottom(e.nativeEvent)) onEndReached?.();
+          if (!followsHeader) return;
+          lastOffset.current = e.nativeEvent.contentOffset.y;
+          const isUnder = lastOffset.current > titleOffset;
+          setIsTitleUnderHeader(isUnder);
+          if (isUnder) return;
+          const shift = lastOffset.current * (1 - PICTURE_LAG);
+          setPictureShift(
+            Math.round(shift / CLOCK_SHIFT_STEP) * CLOCK_SHIFT_STEP,
+          );
+        }}
+      >
+        <Animated.View ref={originRef} collapsable={false} />
+        {logo && (
           <View
             style={{
-              top: -PICTURE_OVERLAP,
-              // Clear the translucent tab bar so the last section stays readable
-              paddingBottom: bottomInset + 32,
+              top: headerHeight - topInset - 200,
+              height: LOGO_HEIGHT,
             }}
-            className='relative flex-1 bg-transparent'
+            className='absolute left-0 w-full z-40 px-4 flex justify-center items-center'
           >
-            {/* Black under the tint would show as a dark band where a bright
-              picture fades, so it leaves as the tint comes. */}
-            {!tint && (
-              <Animated.View
-                testID='parallax-fade'
-                exiting={FadeOut.duration(TINT_FADE_MS)}
-                pointerEvents='none'
-                style={StyleSheet.absoluteFill}
-              >
-                <LinearGradient
-                  colors={["transparent", Colors.black]}
-                  style={{
-                    position: "absolute",
-                    left: 0,
-                    right: 0,
-                    top: -150,
-                    height: 200,
-                  }}
-                />
-              </Animated.View>
-            )}
-            <View
-              // Background Linear Gradient
+            {logo}
+          </View>
+        )}
+
+        <Animated.View
+          style={[
+            {
+              height: headerHeight,
+              marginTop: -topInset,
+              backgroundColor: Colors.black,
+            },
+            headerAnimatedStyle,
+          ]}
+        >
+          {headerImage}
+          {followsHeader && !isClockOnLight && (
+            <LinearGradient
+              testID='picture-clock-shade'
+              pointerEvents='none'
+              colors={[
+                withAlpha(Colors.black, CLOCK_SHADE_ALPHA),
+                withAlpha(Colors.black, 0),
+              ]}
               style={{
                 position: "absolute",
+                top: 0,
                 left: 0,
                 right: 0,
-                top: PICTURE_OVERLAP,
-                height: "100%",
-                backgroundColor: Colors.black,
+                height: headerInset,
               }}
             />
-            {tint && (
-              <Animated.View
-                testID='parallax-tint'
-                entering={FadeIn.duration(TINT_FADE_MS)}
-                pointerEvents='none'
-                style={StyleSheet.absoluteFill}
-              >
-                <LinearGradient
-                  colors={[withAlpha(tint.top, 0), tint.top]}
-                  style={{
-                    position: "absolute",
-                    left: 0,
-                    right: 0,
-                    top: TINT_FADE_TOP,
-                    height: TINT_FADE_BOTTOM - TINT_FADE_TOP,
-                  }}
-                />
-                <LinearGradient
-                  colors={[tint.top, tint.bottom, Colors.black]}
-                  locations={[0, 0.6, 1]}
-                  style={{
-                    position: "absolute",
-                    left: 0,
-                    right: 0,
-                    top: TINT_FADE_BOTTOM,
-                    height: TINT_HEIGHT,
-                  }}
-                />
-              </Animated.View>
-            )}
-            <ParallaxScrollContext.Provider value={scroll}>
-              {children}
-            </ParallaxScrollContext.Provider>
-          </View>
-        </Animated.ScrollView>
-      </HeaderBackingTarget>
+          )}
+        </Animated.View>
+
+        <View
+          style={{
+            top: -PICTURE_OVERLAP,
+            // Clear the translucent tab bar so the last section stays readable
+            paddingBottom: bottomInset + 32,
+          }}
+          className='relative flex-1 bg-transparent'
+        >
+          {/* Black under the tint would show as a dark band where a bright
+              picture fades, so it leaves as the tint comes. */}
+          {!tint && (
+            <Animated.View
+              testID='parallax-fade'
+              exiting={FadeOut.duration(TINT_FADE_MS)}
+              pointerEvents='none'
+              style={StyleSheet.absoluteFill}
+            >
+              <LinearGradient
+                colors={["transparent", Colors.black]}
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  top: -150,
+                  height: 200,
+                }}
+              />
+            </Animated.View>
+          )}
+          <View
+            // Background Linear Gradient
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: PICTURE_OVERLAP,
+              height: "100%",
+              backgroundColor: Colors.black,
+            }}
+          />
+          {tint && (
+            <Animated.View
+              testID='parallax-tint'
+              entering={FadeIn.duration(TINT_FADE_MS)}
+              pointerEvents='none'
+              style={StyleSheet.absoluteFill}
+            >
+              <LinearGradient
+                colors={[withAlpha(tint.top, 0), tint.top]}
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  top: TINT_FADE_TOP,
+                  height: TINT_FADE_BOTTOM - TINT_FADE_TOP,
+                }}
+              />
+              <LinearGradient
+                colors={[tint.top, tint.bottom, Colors.black]}
+                locations={[0, 0.6, 1]}
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  top: TINT_FADE_BOTTOM,
+                  height: TINT_HEIGHT,
+                }}
+              />
+            </Animated.View>
+          )}
+          <ParallaxScrollContext.Provider value={scroll}>
+            {children}
+          </ParallaxScrollContext.Provider>
+        </View>
+      </Animated.ScrollView>
     </View>
   );
 };

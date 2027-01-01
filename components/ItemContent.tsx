@@ -15,10 +15,6 @@ import { Platform, View } from "react-native";
 import { type Bitrate } from "@/components/BitrateSelector";
 import { OutputButton } from "@/components/cast/OutputButton";
 import type { BottomSheetModal } from "@/components/common/BottomSheetModal";
-import {
-  HeaderBacking,
-  useHeaderBacking,
-} from "@/components/common/HeaderBacking";
 import { HeaderButtonGroup } from "@/components/common/HeaderButton";
 import { ItemImage } from "@/components/common/ItemImage";
 import { Text } from "@/components/common/Text";
@@ -130,7 +126,6 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
   const { width: windowWidth } = usePageDimensions();
 
   const headerHeight = useTintedHeaderHeight();
-  const headerBacking = useHeaderBacking();
   const { isClockOnLight, onDisplay } = useIsClockOnLight(
     item,
     headerImageKind,
@@ -189,42 +184,40 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
       navigation.setOptions({
         headerRight: () =>
           item && (
-            <HeaderBacking backing={headerBacking}>
-              <HeaderButtonGroup>
-                <OutputButton offline={isOffline} />
-                {/* Until the selected version's own state is in, the
+            <HeaderButtonGroup>
+              <OutputButton offline={isOffline} />
+              {/* Until the selected version's own state is in, the
                   toggle would mark the primary version instead. */}
-                {item.Type !== "Program" && (
-                  <PlayedStatus
-                    items={[versionItem ?? item]}
-                    size='large'
-                    pointerEvents={isVersionPending ? "none" : "auto"}
-                  />
-                )}
-                {item.Type !== "Program" && <AddToFavorites item={item} />}
-                {item.Type !== "Program" && (
-                  <ItemMoreMenu
-                    item={item}
-                    // A group plays from the server: a downloaded copy has
-                    // nothing to start one with.
-                    canSyncPlay={!isOffline}
-                    // Sends the item's id to another session as a Play command.
-                    // The server expands a container into its items on the way,
-                    // so only an unplayable leaf (a Book, a Photo) has nothing
-                    // to offer the other session.
-                    canPlayRemotely={
-                      canPlayInRemoteSession(item) &&
-                      !!user?.Policy?.IsAdministrator &&
-                      !settings.hideRemoteSessionButton
-                    }
-                    canAddToWatchlist={
-                      !!settings.streamyStatsServerUrl &&
-                      !settings.hideWatchlistsTab
-                    }
-                  />
-                )}
-              </HeaderButtonGroup>
-            </HeaderBacking>
+              {item.Type !== "Program" && (
+                <PlayedStatus
+                  items={[versionItem ?? item]}
+                  size='large'
+                  pointerEvents={isVersionPending ? "none" : "auto"}
+                />
+              )}
+              {item.Type !== "Program" && <AddToFavorites item={item} />}
+              {item.Type !== "Program" && (
+                <ItemMoreMenu
+                  item={item}
+                  // A group plays from the server: a downloaded copy has
+                  // nothing to start one with.
+                  canSyncPlay={!isOffline}
+                  // Sends the item's id to another session as a Play command.
+                  // The server expands a container into its items on the way,
+                  // so only an unplayable leaf (a Book, a Photo) has nothing
+                  // to offer the other session.
+                  canPlayRemotely={
+                    canPlayInRemoteSession(item) &&
+                    !!user?.Policy?.IsAdministrator &&
+                    !settings.hideRemoteSessionButton
+                  }
+                  canAddToWatchlist={
+                    !!settings.streamyStatsServerUrl &&
+                    !settings.hideWatchlistsTab
+                  }
+                />
+              )}
+            </HeaderButtonGroup>
           ),
       });
     }
@@ -241,7 +234,6 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
     settings.hideRemoteSessionButton,
     settings.streamyStatsServerUrl,
     settings.hideWatchlistsTab,
-    headerBacking,
   ]);
 
   if (!item || !selectedOptions) return null;
@@ -270,8 +262,6 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
           </View>
         }
         tint={tint}
-        headerOverPicture
-        headerBacking={headerBacking}
         isClockOnLight={isClockOnLight}
       >
         {/* The picture and its color reach the edges, what is read does not. */}

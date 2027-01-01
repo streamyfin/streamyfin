@@ -5,10 +5,6 @@ import { useEffect, useMemo, useRef } from "react";
 import { Platform, View } from "react-native";
 import { AddToFavorites } from "@/components/AddToFavorites";
 import { OutputButton } from "@/components/cast/OutputButton";
-import {
-  HeaderBacking,
-  useHeaderBacking,
-} from "@/components/common/HeaderBacking";
 import { HeaderButtonGroup } from "@/components/common/HeaderButton";
 import { Image } from "@/components/common/ServerImage";
 import {
@@ -46,7 +42,6 @@ const page: React.FC = () => {
   const { width: windowWidth } = usePageDimensions();
   const insets = useSafeAreaInsets();
   const headerHeight = useTintedHeaderHeight();
-  const headerBacking = useHeaderBacking();
   const params = useLocalSearchParams();
   const {
     id: seriesId,
@@ -152,17 +147,15 @@ const page: React.FC = () => {
         headerRight:
           item && onShuffle && !Platform.isTV
             ? () => (
-                <HeaderBacking backing={headerBacking}>
-                  <HeaderButtonGroup>
-                    <ItemMoreMenu
-                      item={item}
-                      canSyncPlay={false}
-                      onShuffle={onShuffle}
-                      canPlayRemotely={false}
-                      canAddToWatchlist={false}
-                    />
-                  </HeaderButtonGroup>
-                </HeaderBacking>
+                <HeaderButtonGroup>
+                  <ItemMoreMenu
+                    item={item}
+                    canSyncPlay={false}
+                    onShuffle={onShuffle}
+                    canPlayRemotely={false}
+                    canAddToWatchlist={false}
+                  />
+                </HeaderButtonGroup>
               )
             : undefined,
       });
@@ -172,24 +165,22 @@ const page: React.FC = () => {
     navigation.setOptions({
       headerRight: () =>
         !Platform.isTV && !isLoading && item ? (
-          <HeaderBacking backing={headerBacking}>
-            <HeaderButtonGroup>
-              <OutputButton offline={isOffline} />
-              <AddToFavorites item={item} />
-              <ItemMoreMenu
-                item={item}
-                // The trailer is there without episodes, a group is not.
-                canSyncPlay={!!allEpisodes?.length}
-                syncPlayItems={allEpisodes}
-                onShuffle={onShuffle}
-                canPlayRemotely={false}
-                canAddToWatchlist={false}
-              />
-            </HeaderButtonGroup>
-          </HeaderBacking>
+          <HeaderButtonGroup>
+            <OutputButton offline={isOffline} />
+            <AddToFavorites item={item} />
+            <ItemMoreMenu
+              item={item}
+              // The trailer is there without episodes, a group is not.
+              canSyncPlay={!!allEpisodes?.length}
+              syncPlayItems={allEpisodes}
+              onShuffle={onShuffle}
+              canPlayRemotely={false}
+              canAddToWatchlist={false}
+            />
+          </HeaderButtonGroup>
         ) : null,
     });
-  }, [allEpisodes, isLoading, item, isOffline, startShuffle, headerBacking]);
+  }, [allEpisodes, isLoading, item, isOffline, startShuffle]);
 
   const { tint, buttonColors } = usePictureTint(
     item,
@@ -247,8 +238,6 @@ const page: React.FC = () => {
           )
         }
         tint={tint}
-        headerOverPicture
-        headerBacking={headerBacking}
         isClockOnLight={isClockOnLight}
       >
         <View

@@ -18,6 +18,7 @@ import {
   watchlistSortOptions,
 } from "@/components/watchlists/watchlistOptions";
 import useRouter from "@/hooks/useAppRouter";
+import { useClearHeader } from "@/hooks/useClearHeader";
 import { useDismissKeyboardOnLeave } from "@/hooks/useDismissKeyboardOnLeave";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useCreateWatchlist } from "@/hooks/useWatchlistMutations";
@@ -33,6 +34,7 @@ export default function CreateWatchlistScreen() {
   const sortOptions = watchlistSortOptions(t);
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const header = useClearHeader();
   const createWatchlist = useCreateWatchlist();
 
   const [name, setName] = useState("");
@@ -76,7 +78,9 @@ export default function CreateWatchlistScreen() {
     >
       <ScrollView
         className='flex-1'
+        onScroll={header.onScroll}
         contentContainerStyle={{
+          paddingTop: header.inset,
           paddingBottom: insets.bottom + 20,
         }}
         keyboardShouldPersistTaps='handled'

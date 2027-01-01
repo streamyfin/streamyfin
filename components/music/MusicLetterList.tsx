@@ -32,7 +32,10 @@ type Props<T> = Omit<FlashListProps<T>, "style"> & {
   /** The letters down the side. Left out where the list is not by name. */
   letters?: MusicLetters;
   ref?: RefObject<FlashListRef<T> | null>;
-  /** Space the chips that float over the top of the list take, below the header. */
+  /**
+   * Space above the list's content: the chips that float over it, and Android's
+   * header. iOS adds its own.
+   */
   topInset?: number;
 };
 
@@ -45,7 +48,8 @@ export const MusicLetterList = <T,>({
   ...props
 }: Props<T>) => {
   const insets = useSafeAreaInsets();
-  const headerInset = useChipTabsInset().top;
+  const headerBottom = useChipTabsInset().top;
+  const headerInset = Platform.OS === "ios" ? headerBottom : 0;
   const { t } = useTranslation();
   const ownRef = useRef<FlashListRef<T>>(null);
   const listRef = ref ?? ownRef;

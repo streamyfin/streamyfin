@@ -25,6 +25,7 @@ import ActiveDownloads from "@/components/downloads/ActiveDownloads";
 import { DownloadSize } from "@/components/downloads/DownloadSize";
 import { OtherAccountDownloads } from "@/components/downloads/OtherAccountDownloads";
 import useRouter from "@/hooks/useAppRouter";
+import { useClearHeader } from "@/hooks/useClearHeader";
 import { useConfirmDelete } from "@/hooks/useConfirmDelete";
 import { useDownloadedBooksRevision } from "@/hooks/useDownloadedBooksRevision";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -45,6 +46,7 @@ const CARD_FOOTER_HEIGHT = 78;
 
 export default function DownloadsPage() {
   const navigation = useNavigation();
+  const header = useClearHeader();
   const { t } = useTranslation();
   const [_queue, _setQueue] = useAtom(queueAtom);
   const user = useAtomValue(userAtom);
@@ -311,8 +313,13 @@ export default function DownloadsPage() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentInsetAdjustmentBehavior='automatic'
+        onScroll={header.onScroll}
       >
-        <View style={{ paddingTop: Platform.OS === "android" ? 17 : 0 }}>
+        <View
+          style={{
+            paddingTop: Platform.OS === "android" ? header.inset + 17 : 0,
+          }}
+        >
           <View className='mb-4 flex flex-col space-y-4 px-4'>
             <ActiveDownloads />
           </View>

@@ -60,6 +60,7 @@ cadence meant knowing both existed, and nothing would have failed if only one ha
 | `constants/Query.ts` | The app's query client: how many times a failed query is tried again, how often visible TV content refreshes, how long an open TV page waits before it asks again for a read it needs, and how long the server's list of languages is kept |
 | `constants/Jellyfin.ts` | The Jellyfin server itself: the tick rate for positions and durations, the product name that identifies one in its public system info, the header it gives a message sent without one, how long that info is trusted, the two ways it writes an item id, the bracketed forms it also reads one in, how long a sign-out lets it take to end the session, and how long a sign-in waits for the removal of a saved account |
 | `constants/Upcoming.ts` | Upcoming episodes: how many are asked per request, on the screen and in the home row |
+| `constants/Header.ts` | The phone's page header: whether a page is drawn up under it, and on Android its height, the fill behind each button, and how its title and the shade behind the clock come and go |
 | `constants/Hero.ts` | The home hero cards: the largest font scale they follow on a phone, and the window width from which they follow the system's |
 | `constants/TVDiscovery.ts` | TV home screen tiles: Top Shelf and Android TV recommendations (play link lookup timeout) |
 | `constants/Recommendations.ts` | Similar item rows: how many items a detail page asks the server for, and for which kinds of item |

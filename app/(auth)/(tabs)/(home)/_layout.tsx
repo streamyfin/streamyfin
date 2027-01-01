@@ -2,6 +2,7 @@ import { Stack } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { Platform } from "react-native";
 import { OutputButton } from "@/components/cast/OutputButton";
+import { clearHeaderStack } from "@/components/common/ClearHeader";
 import { HeaderButtonGroup } from "@/components/common/HeaderButton";
 import { MiniPlayerTabContent } from "@/components/music/MiniPlayerTabContent";
 import {
@@ -10,6 +11,7 @@ import {
   watchlistSheetScreenOptions,
 } from "@/components/stacks/NestedTabPageStack";
 import { SyncPlayButton } from "@/components/syncplay/SyncPlayButton";
+import { HEADER_TRANSPARENT } from "@/constants/Header";
 import { useHeaderHasButtons } from "@/hooks/useHeaderHasButtons";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 
@@ -41,13 +43,16 @@ export default function IndexLayout() {
 
   return (
     <MiniPlayerTabContent>
-      <Stack screenOptions={stackScreenOptions}>
+      <Stack
+        screenOptions={stackScreenOptions}
+        screenLayout={clearHeaderStack.screenLayout}
+      >
         <Stack.Screen
           name='index'
           options={{
             headerShown: !Platform.isTV,
-            headerTitle: t("tabs.home"),
-            headerTransparent: Platform.OS === "ios",
+            title: t("tabs.home"),
+            headerTransparent: HEADER_TRANSPARENT,
             headerShadowVisible: false,
             // Sessions and Settings are in the More tab; the header keeps what
             // is used while watching.
@@ -66,7 +71,7 @@ export default function IndexLayout() {
           name='downloads/index'
           options={{
             headerShown: !Platform.isTV,
-            headerTransparent: Platform.OS === "ios",
+            headerTransparent: HEADER_TRANSPARENT,
             title: t("home.downloads.downloads_title"),
           }}
         />
@@ -83,7 +88,7 @@ export default function IndexLayout() {
           options={{
             title: "",
             headerShown: !Platform.isTV,
-            headerTransparent: Platform.OS === "ios",
+            headerTransparent: HEADER_TRANSPARENT,
             headerShadowVisible: false,
           }}
         />

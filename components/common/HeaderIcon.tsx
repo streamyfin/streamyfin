@@ -51,7 +51,7 @@ const HEADER_ICONS = {
   favorite: { ios: "heart", android: "favorite_border" },
   watchlisted: { ios: "bookmark.fill", android: "bookmark" },
   watchlist: { ios: "bookmark", android: "bookmark_border" },
-  more: { ios: "ellipsis", android: "more_horiz" },
+  more: { ios: "ellipsis", android: "more_vert" },
   add: { ios: "plus", android: "add" },
   edit: { ios: "pencil", android: "edit" },
   delete: { ios: "trash", android: "delete" },

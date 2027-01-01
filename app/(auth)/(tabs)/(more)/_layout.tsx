@@ -1,6 +1,7 @@
 import { Stack } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { Platform } from "react-native";
+import { clearHeaderStack } from "@/components/common/ClearHeader";
 import { HeaderButton } from "@/components/common/HeaderButton";
 import { HeaderIcon } from "@/components/common/HeaderIcon";
 import { MiniPlayerTabContent } from "@/components/music/MiniPlayerTabContent";
@@ -9,6 +10,7 @@ import {
   stackScreenOptions,
   watchlistSheetScreenOptions,
 } from "@/components/stacks/NestedTabPageStack";
+import { HEADER_TRANSPARENT } from "@/constants/Header";
 import useRouter from "@/hooks/useAppRouter";
 import { useStreamystatsEnabled } from "@/hooks/useWatchlists";
 import { SETTINGS_LAYOUT } from "@/utils/settings/layout";
@@ -33,13 +35,16 @@ export default function MoreLayout() {
 
   return (
     <MiniPlayerTabContent>
-      <Stack screenOptions={stackScreenOptions}>
+      <Stack
+        screenOptions={stackScreenOptions}
+        screenLayout={clearHeaderStack.screenLayout}
+      >
         <Stack.Screen
           name='index'
           options={{
             headerShown: !Platform.isTV,
-            headerTitle: t("tabs.more"),
-            headerTransparent: Platform.OS === "ios",
+            title: t("tabs.more"),
+            headerTransparent: HEADER_TRANSPARENT,
             headerShadowVisible: false,
           }}
         />
@@ -47,8 +52,8 @@ export default function MoreLayout() {
           name='favorites/index'
           options={{
             headerShown: !Platform.isTV,
-            headerTitle: t("tabs.favorites"),
-            headerTransparent: Platform.OS === "ios",
+            title: t("tabs.favorites"),
+            headerTransparent: HEADER_TRANSPARENT,
             headerShadowVisible: false,
           }}
         />
@@ -56,8 +61,8 @@ export default function MoreLayout() {
           name='watchlists/index'
           options={{
             headerShown: !Platform.isTV,
-            headerTitle: t("watchlists.title"),
-            headerTransparent: Platform.OS === "ios",
+            title: t("watchlists.title"),
+            headerTransparent: HEADER_TRANSPARENT,
             headerShadowVisible: false,
             headerRight: streamystatsEnabled
               ? () => (
@@ -75,7 +80,7 @@ export default function MoreLayout() {
           options={{
             title: t("home.sessions.title"),
             headerShown: !Platform.isTV,
-            headerTransparent: Platform.OS === "ios",
+            headerTransparent: HEADER_TRANSPARENT,
             headerShadowVisible: false,
           }}
         />
@@ -84,7 +89,7 @@ export default function MoreLayout() {
           options={{
             title: t("home.settings.settings_title"),
             headerShown: !Platform.isTV,
-            headerTransparent: Platform.OS === "ios",
+            headerTransparent: HEADER_TRANSPARENT,
             headerShadowVisible: false,
           }}
         />
@@ -93,7 +98,7 @@ export default function MoreLayout() {
           options={{
             title: t("companion_login.title"),
             headerShown: !Platform.isTV,
-            headerTransparent: Platform.OS === "ios",
+            headerTransparent: HEADER_TRANSPARENT,
             headerShadowVisible: false,
           }}
         />
@@ -104,7 +109,7 @@ export default function MoreLayout() {
             options={{
               title: t(page.titleKey),
               headerShown: !Platform.isTV,
-              headerTransparent: Platform.OS === "ios",
+              headerTransparent: HEADER_TRANSPARENT,
               headerShadowVisible: false,
             }}
           />
@@ -114,7 +119,7 @@ export default function MoreLayout() {
           options={{
             title: t("home.settings.logs.logs_title"),
             headerShown: !Platform.isTV,
-            headerTransparent: Platform.OS === "ios",
+            headerTransparent: HEADER_TRANSPARENT,
             headerShadowVisible: false,
           }}
         />
@@ -131,7 +136,7 @@ export default function MoreLayout() {
           options={{
             title: "",
             headerShown: !Platform.isTV,
-            headerTransparent: Platform.OS === "ios",
+            headerTransparent: HEADER_TRANSPARENT,
             headerShadowVisible: false,
           }}
         />

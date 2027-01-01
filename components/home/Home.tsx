@@ -32,6 +32,7 @@ import { MediaListSection } from "@/components/medialists/MediaListSection";
 import { Colors } from "@/constants/Colors";
 import { UPCOMING_HOME_PAGE_SIZE } from "@/constants/Upcoming";
 import useRouter from "@/hooks/useAppRouter";
+import { useClearHeader } from "@/hooks/useClearHeader";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
 import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
 import { useRemapHiddenLibraries } from "@/hooks/useRemapHiddenLibraries";
@@ -92,6 +93,7 @@ const HomeMobile = () => {
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
   const insets = useSafeAreaInsets();
+  const header = useClearHeader();
   const [loading, setLoading] = useState(false);
   const { settings, refreshStreamyfinPluginSettings } = useSettings();
   const navigation = useNavigation();
@@ -591,10 +593,12 @@ const HomeMobile = () => {
       ref={scrollRef}
       nestedScrollEnabled
       contentInsetAdjustmentBehavior='automatic'
+      onScroll={header.onScroll}
       refreshControl={
         <RefreshControl
           refreshing={loading}
           onRefresh={refetch}
+          progressViewOffset={header.refreshOffset}
           tintColor='white'
           colors={["white"]}
         />
@@ -607,7 +611,9 @@ const HomeMobile = () => {
     >
       <View
         className='flex flex-col space-y-4'
-        style={{ paddingTop: Platform.OS === "android" ? 10 : 0 }}
+        style={{
+          paddingTop: Platform.OS === "android" ? header.inset + 10 : 0,
+        }}
       >
         <HomeHeroCarousel />
         {sections.map((section, index) => {

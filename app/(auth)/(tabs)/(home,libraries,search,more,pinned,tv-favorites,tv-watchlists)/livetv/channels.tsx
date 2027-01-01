@@ -5,6 +5,7 @@ import { useAtom } from "jotai";
 import { Platform, View } from "react-native";
 import { ItemImage } from "@/components/common/ItemImage";
 import { Text } from "@/components/common/Text";
+import { useLiveTvTabsList } from "@/hooks/useLiveTvTabsList";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 
@@ -12,6 +13,7 @@ export default function LiveTvChannelsPage() {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const insets = useSafeAreaInsets();
+  const tabs = useLiveTvTabsList();
 
   const { data: channels } = useQuery({
     queryKey: ["livetv", "channels"],
@@ -33,8 +35,10 @@ export default function LiveTvChannelsPage() {
     <View className='flex flex-1'>
       <FlashList
         data={channels?.Items}
+        onScroll={tabs.onScroll}
         // Android's tabs already stop the page above them.
         contentContainerStyle={{
+          paddingTop: tabs.inset,
           paddingBottom: Platform.OS === "ios" ? insets.bottom : 0,
         }}
         renderItem={({ item }) => (

@@ -8,7 +8,8 @@ import {
   type NativeSyntheticEvent,
   Platform,
 } from "react-native";
-import { Colors } from "@/constants/Colors";
+import { HEADER_ROW_HEIGHT } from "@/constants/Header";
+import { useHeaderScrolled } from "@/hooks/useClearHeader";
 import { useArtworkColor } from "@/hooks/useMiniPlayerTint";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import {
@@ -22,8 +23,6 @@ import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 
 /** The cover's share of the page's short side. */
 const ARTWORK_RATIO = 0.55;
-/** The header under the status bar, with the back button. */
-const HEADER_HEIGHT = 56;
 const COVER_MARGIN_TOP = 8;
 const LIST_PADDING_BOTTOM = 24;
 /**
@@ -47,8 +46,8 @@ export const useCoverPage = (
   const artworkSize = squareArtworkSide(usePageDimensions(), {
     ratio: ARTWORK_RATIO,
   });
-  // The header takes over the name once the page's own top has scrolled under
-  // it, the white Play button too: the title would not read on that.
+  // On iOS the header takes over the name once the page's own top has scrolled
+  // under it, the white Play button too: the title would not read on that.
   const [topHeight, setTopHeight] = useState(Number.POSITIVE_INFINITY);
   const [isTopHidden, setIsTopHidden] = useState(false);
   const [isCoverUnderHeader, setIsCoverUnderHeader] = useState(false);
@@ -57,7 +56,7 @@ export const useCoverPage = (
   const headerAddsInset = Platform.OS === "ios";
   const paddingTop = headerAddsInset
     ? COVER_MARGIN_TOP
-    : insets.top + HEADER_HEIGHT;
+    : insets.top + HEADER_ROW_HEIGHT;
   // Where the header ends, from the top of the list. iOS insets the list by the
   // height it gives the header, so at rest its offset is minus exactly that.
   const nativeHeaderHeight = useHeaderHeight();
@@ -94,21 +93,19 @@ export const useCoverPage = (
     [],
   );
 
+  useHeaderScrolled(isCoverUnderHeader);
+
   const name = item?.Name ?? "";
+  // The page would pass right behind a title on Android, which has no blur.
+  const title = isTopHidden && headerAddsInset ? name : "";
   const headerOptions = useMemo(
     () => ({
-      title: isTopHidden ? name : "",
+      title,
       headerTransparent: true,
-      // iOS blurs what scrolls under the header by itself, Android does not.
-      headerStyle: {
-        backgroundColor:
-          Platform.OS === "android" && isCoverUnderHeader
-            ? Colors.black
-            : "transparent",
-      },
+      headerStyle: { backgroundColor: "transparent" },
       headerShadowVisible: false,
     }),
-    [isTopHidden, isCoverUnderHeader, name],
+    [title],
   );
 
   return {

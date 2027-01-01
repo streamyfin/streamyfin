@@ -1,14 +1,12 @@
 import type { BlurViewProps } from "expo-blur";
 import type { MaterialTopTabBarProps } from "expo-router/js-top-tabs";
-import { Platform } from "react-native";
 import { FloatingChipRow } from "@/components/common/FloatingChips";
+import { HEADER_TRANSPARENT } from "@/constants/Header";
 
-/** The header of a page with a `ChipTabBar`: iOS blurs what scrolls behind it. */
+/** The header of a page with a `ChipTabBar`, which scrolls behind both. */
 export const chipTabsHeaderOptions = {
-  headerTransparent: Platform.OS === "ios",
-  headerStyle: {
-    backgroundColor: Platform.OS === "ios" ? "transparent" : "black",
-  },
+  headerTransparent: HEADER_TRANSPARENT,
+  headerStyle: { backgroundColor: "transparent" },
   headerShadowVisible: false,
   // Before iOS 26 the bar goes clear where its page is at the top. It asks the
   // pager, which always is, so the rows would scroll behind a bare title.

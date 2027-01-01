@@ -9,6 +9,7 @@ import { AudiobookCover } from "@/components/audiobooks/AudiobookCover";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import { Colors } from "@/constants/Colors";
+import { HEADER_ROW_HEIGHT } from "@/constants/Header";
 import useRouter from "@/hooks/useAppRouter";
 import { useAudiobookDownload } from "@/hooks/useAudiobookDownload";
 import {
@@ -16,6 +17,7 @@ import {
   useAudiobookProgressMap,
 } from "@/hooks/useAudiobookLibrary";
 import { useAudiobookOptions } from "@/hooks/useAudiobookOptions";
+import { useClearHeader } from "@/hooks/useClearHeader";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import {
@@ -50,6 +52,7 @@ export default function AudiobookScreen() {
   }>();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const header = useClearHeader();
   const router = useRouter();
   const windowSize = usePageDimensions();
   // The square follows the window's short side, see utils/artworkSize.ts.
@@ -155,8 +158,11 @@ export default function AudiobookScreen() {
     .filter(Boolean)
     .join(" · ");
 
-  const header = (
-    <View style={{ paddingTop: insets.top + 56 }} className='px-5 pb-2'>
+  const top = (
+    <View
+      style={{ paddingTop: insets.top + HEADER_ROW_HEIGHT }}
+      className='px-5 pb-2'
+    >
       <View className='items-center'>
         <View
           style={{
@@ -348,7 +354,8 @@ export default function AudiobookScreen() {
     <FlashList
       data={chapters.length > 1 ? chapters : []}
       keyExtractor={(chapter) => `${chapter.partIndex}-${chapter.start}`}
-      ListHeaderComponent={header}
+      ListHeaderComponent={top}
+      onScroll={header.onScroll}
       contentContainerStyle={{ paddingBottom: insets.bottom + 120 }}
       extraData={currentChapter}
       renderItem={({ item: chapter, index }) => {

@@ -2,8 +2,8 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import type React from "react";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Linking, View } from "react-native";
-import { HEADER_ICON_SIZE } from "@/components/common/HeaderButton";
+import { Linking } from "react-native";
+import { HeaderGlyph } from "@/components/common/HeaderButton";
 import { HeaderIcon } from "@/components/common/HeaderIcon";
 import {
   type ActionOption,
@@ -33,9 +33,9 @@ interface Props {
 }
 
 const TRIGGER = (
-  <View style={{ width: HEADER_ICON_SIZE, height: HEADER_ICON_SIZE }}>
+  <HeaderGlyph>
     <HeaderIcon name='more' />
-  </View>
+  </HeaderGlyph>
 );
 
 /** The header menu of a movie or an episode: what it does not take a button for. */

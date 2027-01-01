@@ -219,7 +219,7 @@ export const Login: React.FC = () => {
 
   useEffect(() => {
     navigation.setOptions({
-      headerTitle: serverName,
+      title: serverName,
       headerLeft: () =>
         api?.basePath ? (
           <HeaderButton

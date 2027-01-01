@@ -17,6 +17,7 @@ import { Loader } from "@/components/Loader";
 import Poster from "@/components/posters/Poster";
 import { SessionModeControls } from "@/components/sessions/SessionModeControls";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
+import { useClearHeader } from "@/hooks/useClearHeader";
 import { useInterval } from "@/hooks/useInterval";
 import { useSessions, type useSessionsProps } from "@/hooks/useSessions";
 import { apiAtom } from "@/providers/JellyfinProvider";
@@ -29,6 +30,7 @@ import { formatTimeString } from "@/utils/time";
 export default function SessionsPage() {
   const { sessions, isLoading } = useSessions({} as useSessionsProps);
   const { t } = useTranslation();
+  const header = useClearHeader();
 
   if (isLoading)
     return (
@@ -49,8 +51,9 @@ export default function SessionsPage() {
   return (
     <FlashList
       contentInsetAdjustmentBehavior='automatic'
+      onScroll={header.onScroll}
       contentContainerStyle={{
-        paddingTop: Platform.OS === "android" ? 17 : 0,
+        paddingTop: Platform.OS === "android" ? header.inset + 17 : 0,
         paddingHorizontal: 17,
         paddingBottom: 150,
       }}

@@ -40,7 +40,12 @@ export default function NotFoundScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: t("home.oops") }} />
+      <Stack.Screen
+        options={{
+          title: t("home.oops"),
+          ...(Platform.OS === "android" && { headerTransparent: true }),
+        }}
+      />
       <ThemedView style={styles.container}>
         <ThemedText type='title'>{t("not_found.title")}</ThemedText>
         <GoHomeButton />

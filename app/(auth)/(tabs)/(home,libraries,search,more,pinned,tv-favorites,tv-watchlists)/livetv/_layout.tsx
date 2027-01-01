@@ -1,6 +1,9 @@
 import { Slot, Stack } from "expo-router";
-import TopTabs from "expo-router/js-top-tabs";
+import TopTabs, { type MaterialTopTabBarProps } from "expo-router/js-top-tabs";
+import type { ReactElement } from "react";
+import { useTranslation } from "react-i18next";
 import { Platform } from "react-native";
+import { ChipTabs } from "@/components/common/ChipTabs";
 import { TopTabPage } from "@/components/common/TopTabPage";
 import { Colors } from "@/constants/Colors";
 
@@ -8,7 +11,16 @@ import { Colors } from "@/constants/Colors";
 // anchor the tabs open on the first route by name, Channels.
 export const unstable_settings = { anchor: "programs" };
 
+const TABS = ["programs", "guide", "channels", "recordings"] as const;
+
+type TabBar = (props: MaterialTopTabBarProps) => ReactElement;
+
+/** On Android the tabs are chips below the clear header, as on the music pages. */
+const withTabBar = (tabs: (tabBar?: TabBar) => ReactElement) =>
+  Platform.OS === "android" ? <ChipTabs>{tabs}</ChipTabs> : tabs();
+
 const Layout = () => {
+  const { t } = useTranslation();
   // On TV, skip the Material Top Tab Navigator and render children directly
   // The TV version handles its own tab navigation internally
   if (Platform.isTV) {
@@ -23,29 +35,35 @@ const Layout = () => {
   return (
     <>
       <Stack.Screen options={{ title: "Live TV" }} />
-      <TopTabs
-        keyboardDismissMode='none'
-        screenLayout={(page) => <TopTabPage {...page} />}
-        screenOptions={{
-          tabBarBounces: true,
-          tabBarLabelStyle: { fontSize: 10 },
-          tabBarItemStyle: {
-            width: 100,
-          },
-          tabBarStyle: { backgroundColor: "black" },
-          animationEnabled: true,
-          // TopTabPage says why, and does the waiting. See TopTabPage.test.tsx.
-          lazy: false,
-          swipeEnabled: true,
-          tabBarIndicatorStyle: { backgroundColor: Colors.primary },
-          tabBarScrollEnabled: true,
-        }}
-      >
-        <TopTabs.Screen name='programs' />
-        <TopTabs.Screen name='guide' />
-        <TopTabs.Screen name='channels' />
-        <TopTabs.Screen name='recordings' />
-      </TopTabs>
+      {withTabBar((tabBar) => (
+        <TopTabs
+          keyboardDismissMode='none'
+          tabBar={tabBar}
+          screenLayout={(page) => <TopTabPage {...page} />}
+          screenOptions={{
+            tabBarBounces: true,
+            tabBarLabelStyle: { fontSize: 10 },
+            tabBarItemStyle: {
+              width: 100,
+            },
+            tabBarStyle: { backgroundColor: "black" },
+            animationEnabled: true,
+            // TopTabPage says why, and does the waiting. See TopTabPage.test.tsx.
+            lazy: false,
+            swipeEnabled: true,
+            tabBarIndicatorStyle: { backgroundColor: Colors.primary },
+            tabBarScrollEnabled: true,
+          }}
+        >
+          {TABS.map((name) => (
+            <TopTabs.Screen
+              key={name}
+              name={name}
+              options={tabBar && { title: t(`live_tv.tabs.${name}`) }}
+            />
+          ))}
+        </TopTabs>
+      ))}
     </>
   );
 };

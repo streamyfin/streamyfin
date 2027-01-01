@@ -16,6 +16,7 @@ import {
   ParallaxScrollView,
 } from "@/components/ParallaxPage";
 import { TVActorPage } from "@/components/persons/TVActorPage";
+import { useIsClockOnLight } from "@/hooks/useIsClockOnLight";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
@@ -91,6 +92,13 @@ const MobileActorPage: React.FC<{ personId: string }> = ({ personId }) => {
     [api, item, windowWidth],
   );
 
+  const { isClockOnLight, onDisplay } = useIsClockOnLight(
+    item,
+    "backdrop",
+    { width: windowWidth, height: PARALLAX_HEADER_HEIGHT },
+    { enabled: true },
+  );
+
   if (l1)
     return (
       <View className='justify-center items-center h-full'>
@@ -102,12 +110,14 @@ const MobileActorPage: React.FC<{ personId: string }> = ({ personId }) => {
 
   return (
     <ParallaxScrollView
+      isClockOnLight={isClockOnLight}
       headerImage={
         backdropUrl ? (
           <Image
             source={{
               uri: backdropUrl,
             }}
+            onDisplay={onDisplay}
             style={{
               width: "100%",
               height: "100%",

@@ -8,6 +8,7 @@ import {
   View,
   type ViewProps,
 } from "react-native";
+import { HeaderGlyph } from "@/components/common/HeaderButton";
 import { HeaderIcon } from "@/components/common/HeaderIcon";
 import type { MovieDetails, TvDetails } from "@/utils/seerr/types";
 
@@ -46,7 +47,9 @@ export const ItemActions = ({ item, ...props }: Props) => {
     <View className='' {...props}>
       {trailerLink && (
         <TouchableOpacity onPress={openTrailer}>
-          <HeaderIcon name='trailer' />
+          <HeaderGlyph>
+            <HeaderIcon name='trailer' />
+          </HeaderGlyph>
         </TouchableOpacity>
       )}
     </View>
