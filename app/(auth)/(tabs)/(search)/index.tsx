@@ -52,7 +52,10 @@ import {
   SeerrIndexPage,
   SeerrSearchSort,
 } from "@/components/seerr/SeerrIndexPage";
-import { SEARCH_RESULT_LIMIT } from "@/constants/Search";
+import {
+  SEARCH_ENGINE_TIMEOUT_MS,
+  SEARCH_RESULT_LIMIT,
+} from "@/constants/Search";
 import useRouter from "@/hooks/useAppRouter";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useSeerr } from "@/hooks/useSeerr";
@@ -74,6 +77,7 @@ import { loadDiscoverSliders } from "@/utils/seerr/sliders";
 import type { MovieResult, PersonResult, TvResult } from "@/utils/seerr/types";
 import { MediaType } from "@/utils/seerr/types";
 import { createStreamystatsApi } from "@/utils/streamystats";
+import type { StreamystatsSearchType } from "@/utils/streamystats/types";
 
 const exampleSearches = [
   "Lord of the rings",
@@ -91,6 +95,16 @@ const SEARCH_ARTIST_ARTWORK_SIZE = 80;
 
 /** Side of an album, song or playlist cover in the search results, in points. */
 const SEARCH_ARTWORK_SIZE = 112;
+
+const STREAMYSTATS_SEARCH_TYPES: Partial<
+  Record<BaseItemKind, StreamystatsSearchType>
+> = {
+  Movie: "movies",
+  Series: "series",
+  Episode: "episodes",
+  Person: "people",
+  Audio: "audio",
+};
 
 export default function SearchPage() {
   const params = useLocalSearchParams();
@@ -158,134 +172,8 @@ export default function SearchPage() {
     }
   }, [q]);
 
-  const searchFn = useCallback(
-    async ({
-      types,
-      query,
-      signal,
-    }: {
-      types: BaseItemKind[];
-      query: string;
-      signal?: AbortSignal;
-    }): Promise<BaseItemDto[]> => {
-      if (!api || !query) {
-        return [];
-      }
-
-      try {
-        if (searchEngine === "Jellyfin") {
-          const searchApi = await getLibraryApi(api).getItems(
-            {
-              searchTerm: query,
-              limit: SEARCH_RESULT_LIMIT,
-              includeItemTypes: types,
-              recursive: true,
-              userId: user?.Id,
-              // For the sort by date added.
-              fields: [ItemFields.DateCreated],
-            },
-            { signal },
-          );
-
-          return (searchApi.data.Items as BaseItemDto[]) || [];
-        }
-
-        if (searchEngine === "Streamystats") {
-          if (!settings?.streamyStatsServerUrl || !api.accessToken) {
-            return [];
-          }
-
-          const streamyStatsApi = createStreamystatsApi({
-            serverUrl: settings.streamyStatsServerUrl,
-            jellyfinToken: api.accessToken,
-          });
-
-          const typeMap: Record<BaseItemKind, string> = {
-            Movie: "movies",
-            Series: "series",
-            Episode: "episodes",
-            Person: "actors",
-            BoxSet: "movies",
-            Audio: "audio",
-          } as Record<BaseItemKind, string>;
-
-          const searchType = types.length === 1 ? typeMap[types[0]] : "media";
-          const response = await streamyStatsApi.searchIds(
-            query,
-            searchType as "movies" | "series" | "episodes" | "actors" | "media",
-            SEARCH_RESULT_LIMIT,
-            signal,
-          );
-
-          // searchIds answers with every list, empty when the server's body has
-          // none: covered by utils/streamystats/api.test.ts.
-          const allIds: string[] = [
-            ...response.data.movies,
-            ...response.data.series,
-            ...response.data.episodes,
-            ...response.data.actors,
-            ...response.data.audio,
-          ];
-
-          if (!allIds.length) {
-            return [];
-          }
-
-          const itemsResponse = await getLibraryApi(api).getItems(
-            {
-              ids: allIds,
-              enableImageTypes: ["Primary", "Backdrop", "Thumb"],
-              fields: [ItemFields.DateCreated],
-            },
-            { signal },
-          );
-
-          return (itemsResponse.data.Items as BaseItemDto[]) || [];
-        }
-
-        // Marlin search
-        if (!settings?.marlinServerUrl) {
-          return [];
-        }
-
-        const url = `${settings.marlinServerUrl}/search?q=${encodeURIComponent(query)}&includeItemTypes=${types
-          .map((type) => encodeURIComponent(type))
-          .join("&includeItemTypes=")}`;
-
-        const response1 = await axios.get(url, {
-          signal,
-          headers: getIntegrationHeaders("marlin", settings.marlinServerUrl),
-        });
-
-        const ids = response1.data.ids;
-
-        if (!ids?.length) {
-          return [];
-        }
-
-        const response2 = await getLibraryApi(api).getItems(
-          {
-            ids,
-            enableImageTypes: ["Primary", "Backdrop", "Thumb"],
-            fields: [ItemFields.DateCreated],
-          },
-          { signal },
-        );
-
-        return (response2.data.Items as BaseItemDto[]) || [];
-      } catch (error) {
-        // Aborted requests are routine; anything else used to render as
-        // "no results" with no trace of the failure.
-        if (!isAbortLikeError(error)) {
-          logAndCaptureError("Search request failed", error);
-        }
-        return [];
-      }
-    },
-    [api, searchEngine, settings, user?.Id],
-  );
-
-  // Separate search function for music types - always uses Jellyfin since Streamystats doesn't support music
+  // Jellyfin's own search: for the sections the other engines do not cover, and
+  // for all of them while the one picked does not answer.
   const jellyfinSearchFn = useCallback(
     async ({
       types,
@@ -316,12 +204,137 @@ export default function SearchPage() {
         return (searchApi.data.Items as BaseItemDto[]) || [];
       } catch (error) {
         if (!isAbortLikeError(error)) {
-          logAndCaptureError("Music search request failed", error);
+          logAndCaptureError("Jellyfin search request failed", error);
         }
         return [];
       }
     },
     [api, user?.Id],
+  );
+
+  const searchPeopleFn = useCallback(
+    (query: string, signal?: AbortSignal) =>
+      searchPeople({ api, userId: user?.Id, query, serverVersion, signal }),
+    [api, user?.Id, serverVersion],
+  );
+
+  // The ids Streamystats or Marlin answers with, best match first.
+  const searchEngineIds = useCallback(
+    async ({
+      types,
+      query,
+      signal,
+    }: {
+      types: BaseItemKind[];
+      query: string;
+      signal?: AbortSignal;
+    }): Promise<string[]> => {
+      if (searchEngine === "Streamystats") {
+        if (!settings?.streamyStatsServerUrl || !api?.accessToken) {
+          return [];
+        }
+
+        const response = await createStreamystatsApi({
+          serverUrl: settings.streamyStatsServerUrl,
+          jellyfinToken: api.accessToken,
+        }).searchIds(
+          query,
+          (types.length === 1 && STREAMYSTATS_SEARCH_TYPES[types[0]]) ||
+            "media",
+          SEARCH_RESULT_LIMIT,
+          signal,
+        );
+
+        // searchIds answers with every list, empty when the server's body has
+        // none: covered by utils/streamystats/api.test.ts.
+        const { movies, series, episodes, audio, people } = response.data;
+        return [...movies, ...series, ...episodes, ...people, ...audio];
+      }
+
+      if (!settings?.marlinServerUrl) {
+        return [];
+      }
+
+      const url = `${settings.marlinServerUrl}/search?q=${encodeURIComponent(query)}&includeItemTypes=${types
+        .map((type) => encodeURIComponent(type))
+        .join("&includeItemTypes=")}`;
+
+      const response = await axios.get(url, {
+        signal,
+        timeout: SEARCH_ENGINE_TIMEOUT_MS,
+        headers: getIntegrationHeaders("marlin", settings.marlinServerUrl),
+      });
+
+      return response.data.ids ?? [];
+    },
+    [api, searchEngine, settings],
+  );
+
+  // Covered by components/search/SearchPage.test.tsx.
+  const searchFn = useCallback(
+    async ({
+      types,
+      query,
+      signal,
+    }: {
+      types: BaseItemKind[];
+      query: string;
+      signal?: AbortSignal;
+    }): Promise<BaseItemDto[]> => {
+      if (!api || !query) {
+        return [];
+      }
+
+      const askJellyfin = () =>
+        types.includes("Person")
+          ? searchPeopleFn(query, signal)
+          : jellyfinSearchFn({ types, query, signal });
+
+      // Streamystats has no collections.
+      if (
+        searchEngine === "Jellyfin" ||
+        (searchEngine === "Streamystats" && types.includes("BoxSet"))
+      ) {
+        return askJellyfin();
+      }
+
+      let ids: string[];
+      try {
+        ids = await searchEngineIds({ types, query, signal });
+      } catch (error) {
+        if (signal?.aborted) {
+          return [];
+        }
+        // "No results" would say the library lacks what it has.
+        logAndCaptureError(`${searchEngine} search request failed`, error);
+        return askJellyfin();
+      }
+
+      if (!ids.length) {
+        return [];
+      }
+
+      try {
+        const response = await getLibraryApi(api).getItems(
+          {
+            ids,
+            enableImageTypes: ["Primary", "Backdrop", "Thumb"],
+            fields: [ItemFields.DateCreated],
+          },
+          { signal },
+        );
+
+        return response.data.Items ?? [];
+      } catch (error) {
+        // Aborted requests are routine; anything else used to render as
+        // "no results" with no trace of the failure.
+        if (!isAbortLikeError(error)) {
+          logAndCaptureError("Search request failed", error);
+        }
+        return [];
+      }
+    },
+    [api, searchEngine, searchEngineIds, jellyfinSearchFn, searchPeopleFn],
   );
 
   type HeaderSearchBarRef = {
@@ -428,19 +441,11 @@ export default function SearchPage() {
       serverVersion,
     ],
     queryFn: ({ signal }) =>
-      searchEngine === "Jellyfin"
-        ? searchPeople({
-            api,
-            userId: user?.Id,
-            query: debouncedSearch,
-            serverVersion,
-            signal,
-          })
-        : searchFn({
-            query: debouncedSearch,
-            types: ["Person"],
-            signal,
-          }),
+      searchFn({
+        query: debouncedSearch,
+        types: ["Person"],
+        signal,
+      }),
     enabled: searchType === "Library" && debouncedSearch.length > 0,
   });
 

@@ -58,8 +58,17 @@ export const toSearchIds = (body: unknown): StreamystatsSearchIdsResponse => {
     writers: idsOf(data.writers),
   };
 
+  const people = idsOf(data.people);
+
   return {
-    data: { ...lists, total: totalOf(data.total, Object.values(lists)) },
+    data: {
+      ...lists,
+      // Streamystats up to 2.23 only has the lists by profession.
+      people: people.length
+        ? people
+        : [...lists.actors, ...lists.directors, ...lists.writers],
+      total: totalOf(data.total, Object.values(lists)),
+    },
     error,
   };
 };

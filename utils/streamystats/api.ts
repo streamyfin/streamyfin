@@ -1,4 +1,5 @@
 import axios from "axios";
+import { SEARCH_ENGINE_TIMEOUT_MS } from "@/constants/Search";
 import { STREAMYSTATS_REQUEST_TIMEOUT_MS } from "@/constants/Streamystats";
 import { getIntegrationHeaders } from "@/utils/customHeaders";
 import { toRecommendationIds, toSearchIds } from "./responses";
@@ -61,7 +62,11 @@ export const createStreamystatsApi = (config: StreamystatsApiConfig) => {
     }
 
     const url = `${baseUrl}/api/search?${queryParams.toString()}`;
-    const response = await axios.get(url, { headers, signal });
+    const response = await axios.get(url, {
+      headers,
+      signal,
+      timeout: SEARCH_ENGINE_TIMEOUT_MS,
+    });
 
     return response.data;
   };

@@ -64,6 +64,8 @@ export interface StreamystatsSearchIdsResponse {
     actors: string[];
     directors: string[];
     writers: string[];
+    /** Everyone found, best match first. */
+    people: string[];
     total: number;
   };
   error?: string;
