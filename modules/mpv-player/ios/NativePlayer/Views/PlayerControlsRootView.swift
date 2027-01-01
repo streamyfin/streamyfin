@@ -476,10 +476,7 @@ struct PlayerControlsRootView: View {
 	private func adaptivePlaybackChrome(bottomSafeAreaInset: CGFloat) -> some View {
 		HStack {
 			if brightnessSliderVisible {
-				BrightnessSliderView(
-					viewModel: viewModel,
-					controller: viewModel.brightnessController
-				)
+				BrightnessSliderView(controller: viewModel.brightnessController)
 				.anchorPreference(
 					key: PlayerChromeAnchorPreferenceKey.self,
 					value: .bounds
@@ -514,10 +511,7 @@ struct PlayerControlsRootView: View {
 				)
 				.transition(.opacity)
 			} else if viewModel.controlsVisible && brightnessSliderVisible {
-				BrightnessSliderView(
-					viewModel: viewModel,
-					controller: viewModel.brightnessController
-				)
+				BrightnessSliderView(controller: viewModel.brightnessController)
 				.hidden()
 				.allowsHitTesting(false)
 				.accessibilityHidden(true)

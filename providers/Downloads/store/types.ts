@@ -23,6 +23,8 @@ export interface DownloadRequest {
   serverId?: string;
   /** Absent for the same reason as {@link serverId}. */
   userId?: string;
+  /** An address on that server, without the query, which holds the token. */
+  serverUrl?: string;
   mediaSourceId?: string;
   quality?: { maxHeight?: number; bitrate?: number; original: boolean };
   audioLanguage?: string;

@@ -40,6 +40,8 @@
     "player.stopPlayingConfirm",
     "home.settings.other.show_large_home_carousel",
     "home.suggested_episodes",
+    "home.downloads.waiting_for_other_account_one",
+    "home.downloads.waiting_for_other_account_other",
     "home.settings.music.lookahead_songs_one",
     "home.settings.music.lookahead_songs_other",
     "home.settings.search.results_one",

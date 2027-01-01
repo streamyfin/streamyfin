@@ -1,3 +1,4 @@
+import { File } from "expo-file-system";
 import { AUDIO_STORAGE_INDEX_KEY } from "@/constants/Music";
 import { fakeFiles } from "@/test-utils/fileSystem";
 
@@ -228,6 +229,25 @@ describe("waiting for a copy", () => {
   });
 });
 
+// Reported on #2959 by CodeRabbit: the album's download button stayed busy.
+it("says a download is over when its file cannot be read", async () => {
+  mockStartDownload.mockResolvedValueOnce(56);
+  const path = await destinationOf("unread-file", "mp3");
+  const heard: Array<[string, boolean]> = [];
+  const onError = ({ itemId }: { itemId: string }) =>
+    heard.push([itemId, isPermanentDownloading(itemId)]);
+  audioStorageEvents.on("error", onError);
+  const info = jest.spyOn(File.prototype, "info").mockImplementation(() => {
+    throw new Error("not read");
+  });
+  const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+  mockCompleteListener?.({ taskId: 56, filePath: path });
+  info.mockRestore();
+  logged.mockRestore();
+  audioStorageEvents.off("error", onError);
+  expect(heard).toEqual([["unread-file", false]]);
+});
+
 // Reported on #2532 (D17): a book downloaded while the look-ahead cache was
 // fetching its next part skipped that part, which then sat in the cache only.
 describe("downloading a track the cache is fetching", () => {
@@ -431,11 +451,16 @@ describe("a track stored before an iOS update moved the app's container", () => 
       `file://${now}/Library/Caches/streamyfin-audio-cache/track-2.mp3`,
     );
 
+    const removed: string[] = [];
+    audio.audioStorageEvents.on("removed", ({ itemId }) =>
+      removed.push(itemId),
+    );
     await audio.clearCache();
 
     expect(files.deleted()).toEqual([
       `file://${now}/Library/Caches/streamyfin-audio-cache/track-2.mp3`,
     ]);
+    expect(removed).toEqual(["track-2"]);
   });
 
   it("evicts the oldest cached track from the current container", async () => {
@@ -466,9 +491,14 @@ describe("a track stored before an iOS update moved the app's container", () => 
       },
     );
     mockCompleteListener?.({ taskId: 1, filePath: `${now}${cached(10)}` });
+    const removed: string[] = [];
+    audio.audioStorageEvents.on("removed", ({ itemId }) =>
+      removed.push(itemId),
+    );
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(files.deleted()).toEqual([`file://${now}${cached(0)}`]);
+    expect(removed).toEqual(["cached-0"]);
   });
 
   // A damaged entry broke every walk over the index: the storage stats threw on it, clearing the
@@ -721,6 +751,21 @@ describe("downloaded songs next to downloaded audiobooks", () => {
 
   it("counts only the songs as downloaded songs", () => {
     expect(audio.getStorageStats().permanentCount).toBe(1);
+  });
+
+  // An album's page asks again whether its songs are downloaded when it hears that.
+  it.each([
+    ["one song", () => audio.deleteTrack("song-1")],
+    ["every song", () => audio.clearPermanentDownloads()],
+  ])("deleting %s says so once the song is gone", async (_label, remove) => {
+    const heard: [string, boolean][] = [];
+    audio.audioStorageEvents.on("removed", ({ itemId }) => {
+      heard.push([itemId, audio.isPermanentlyDownloaded(itemId)]);
+    });
+
+    await remove();
+
+    expect(heard).toEqual([["song-1", false]]);
   });
 });
 

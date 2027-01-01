@@ -16,10 +16,15 @@ import { getRecord, listRecords, putRecord } from "../store/store";
 import type { DownloadRecord } from "../store/types";
 import { filePathToUri } from "../utils";
 import { isLeftToCarryOver } from "./carryPending";
-import { type DoorContext, recordContext } from "./context";
+import { type DoorContext, isOfAccount, recordContext } from "./context";
 import { finishTransfer } from "./finishTransfer";
 import { destinationPathOf, isTransferOf } from "./handOver";
-import { giveToNative, isInQueue, noteFailure } from "./nativeQueue";
+import {
+  giveToNative,
+  isInQueue,
+  leaveNative,
+  noteFailure,
+} from "./nativeQueue";
 import { getTransfer, putTransfer } from "./transferStore";
 
 /** The record of the title native names, of which one version at a time is on its way. */
@@ -160,7 +165,7 @@ export function applyRetrying(
 /**
  * Native gave the title up. That is a failure to show, but for the first refusal by the server:
  * the token or the proxy's headers may have changed, so the title is handed over once more with a
- * new address.
+ * new address. Nor is it one for a title whose account has left: that is why it was refused.
  */
 export async function applyError(
   event: DownloadErrorEvent,
@@ -168,6 +173,10 @@ export async function applyError(
 ): Promise<DownloadRecord | undefined> {
   const record = recordOf(event);
   if (!record) return undefined;
+  if (!isOfAccount(record, context)) {
+    await leaveNative(record.id);
+    return getRecord(record.id);
+  }
   const { failure = { kind: "other" }, keptBytes } = event;
   const next = saved(() =>
     noteFailure(record, failure, context.network, keptBytes),

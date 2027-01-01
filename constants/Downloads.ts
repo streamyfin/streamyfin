@@ -55,8 +55,8 @@ export const DOWNLOAD_SPEED_WINDOW_MS = 15_000;
 // The least time the window must span before the card shows a speed: one burst read over half a
 // second would show a rate the download never keeps.
 export const DOWNLOAD_SPEED_MIN_ELAPSED_MS = 2_000;
-// How long a running download goes without progress before its card says so instead of keeping
-// the last speed on screen.
+// How long a running download goes without progress before its card, and the iOS Live Activity, say
+// so instead of keeping the last speed on screen.
 export const DOWNLOAD_STALL_AFTER_MS = 15_000;
 // Sanity cap on calculated download speed (1 GB/s): a rate above this indicates a bogus spike
 // from a bad timestamp or byte jump and is discarded instead of shown.
@@ -91,7 +91,8 @@ export const DOWNLOAD_STORE_INDEX_KEY = `${DOWNLOAD_STORE_KEY_PREFIX}index`;
 // The single JSON every finished download was kept in before the store. It is read to carry them
 // over, and never written: it stays as the backup.
 export const LEGACY_DOWNLOADS_KEY = "downloads.v2.json";
-// The downloads that version had in flight. They are only read and removed since.
+// The downloads that version had in flight. They are only read and removed since, all of them at a
+// sign-out: it holds their addresses.
 export const LEGACY_PENDING_DOWNLOADS_KEY = "downloads.pending.v1.json";
 // Set once the finished videos of that JSON are all in the store. One key per source: the pending
 // downloads and the audio index are carried over on their own, each when the store starts to serve

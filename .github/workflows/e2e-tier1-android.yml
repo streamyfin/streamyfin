@@ -52,6 +52,8 @@ jobs:
           large-packages: false
           docker-images: true
           swap-storage: false
+          # The default, rmz, is downloaded on every run by an unpinned script.
+          removalmode: rm
 
       - name: 🍞 Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0

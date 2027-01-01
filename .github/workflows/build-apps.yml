@@ -280,6 +280,8 @@ jobs:
               large-packages: false
               docker-images: true
               swap-storage: false
+              # The default, rmz, is downloaded on every run by an unpinned script.
+              removalmode: rm
 
           - name: 🍞 Setup Bun
             uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -489,6 +491,8 @@ jobs:
               large-packages: false
               docker-images: true
               swap-storage: false
+              # The default, rmz, is downloaded on every run by an unpinned script.
+              removalmode: rm
 
           - name: 🍞 Setup Bun
             uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -655,9 +659,9 @@ jobs:
         uses: ./.github/actions/refresh-pr-comment
 
   build-ios-phone:
-    needs: [fingerprint, repack-ios-phone, repack-ios-phone-unsigned, build-ios-phone-unsigned]
+    needs: [fingerprint, repack-ios-phone, repack-ios-phone-unsigned, build-ios-phone-unsigned, build-ios-phone-unsigned-retry]
     # always() keeps a skipped repack job from skipping this required check,
-    # which would count as a pass. Fail this check if neither unsigned job
+    # which would count as a pass. Fail this check if no unsigned job
     # produced an IPA. Fork pull requests cannot fetch signing credentials.
     if: ${{ always() && !cancelled() && !contains(github.event.head_commit.message, '[skip ci]') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'streamyfin/streamyfin') && (needs.fingerprint.outputs.ios_phone_source == '' || needs.repack-ios-phone.result != 'success') }}
     runs-on: ubuntu-26.04
@@ -668,7 +672,7 @@ jobs:
       actions: write # dispatch artifact-comment.yml to refresh the PR comment
     env:
       FINGERPRINT: ${{ needs.fingerprint.outputs.ios_hash }}
-      UNSIGNED_ARTIFACT_ID: ${{ (needs.repack-ios-phone-unsigned.result == 'success' && needs.repack-ios-phone-unsigned.outputs.artifact_id) || (needs.build-ios-phone-unsigned.result == 'success' && needs.build-ios-phone-unsigned.outputs.artifact_id) || '' }}
+      UNSIGNED_ARTIFACT_ID: ${{ (needs.repack-ios-phone-unsigned.result == 'success' && needs.repack-ios-phone-unsigned.outputs.artifact_id) || (needs.build-ios-phone-unsigned.result == 'success' && needs.build-ios-phone-unsigned.outputs.artifact_id) || (needs.build-ios-phone-unsigned-retry.result == 'success' && needs.build-ios-phone-unsigned-retry.outputs.artifact_id) || '' }}
 
     steps:
       - name: 🛑 Require this run's unsigned IPA
@@ -855,10 +859,12 @@ jobs:
       actions: write # dispatch artifact-comment.yml to refresh the PR comment
     outputs:
       artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      # Empty when no runner took the job; see build-ios-phone-unsigned-retry.
+      runner: ${{ runner.name }}
     env:
       FINGERPRINT: ${{ needs.fingerprint.outputs.ios_hash }}
 
-    steps:
+    steps: &build-ios-phone-unsigned-steps
       - name: 📥 Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -930,6 +936,28 @@ jobs:
 
       - name: 🔄 Refresh PR build comment
         uses: ./.github/actions/refresh-pr-comment
+
+  build-ios-phone-unsigned-retry:
+    # GitHub cancels a job no Mac takes within 15 to 28 minutes. The signing job
+    # then has no IPA, and the merge queue drops the pull request, so the queue
+    # gets one more try in the same run. One only: it waits 90 minutes at most.
+    # A pull request needs none: retry-runner-acquisition.yml re-runs its build.
+    # Nor does an entry whose signed IPA was repacked: its signing job is skipped.
+    # The result of a job no runner took is "abandoned" here, which GitHub does not
+    # document, and "cancelled" in its API (Gauvino/streamyfin run 52829435715).
+    needs: [fingerprint, repack-ios-phone, build-ios-phone-unsigned]
+    if: ${{ !cancelled() && github.event_name == 'merge_group' && needs.repack-ios-phone.result != 'success' && !contains(fromJSON('["success", "skipped"]'), needs.build-ios-phone-unsigned.result) && needs.build-ios-phone-unsigned.outputs.runner == '' }}
+    runs-on: xcode-27
+    timeout-minutes: 60
+    name: 🍎 Build iOS IPA (Phone - Unsigned, second try)
+    permissions:
+      contents: read
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    env:
+      FINGERPRINT: ${{ needs.fingerprint.outputs.ios_hash }}
+
+    steps: *build-ios-phone-unsigned-steps
 
   repack-ios-tv-unsigned:
     needs: fingerprint

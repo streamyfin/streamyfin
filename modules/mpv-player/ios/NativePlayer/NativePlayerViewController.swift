@@ -119,6 +119,8 @@ final class NativePlayerViewController: UIViewController {
 		super.viewDidLoad()
 		view.backgroundColor = .black
 
+		viewModel.hasOpenOverlay = { [weak self] in self?.hasOpenOverlay ?? false }
+
 		#if os(iOS)
 		viewModel.onRotateRequested = { [weak self] in
 			self?.rotateInterface()

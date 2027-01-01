@@ -188,8 +188,8 @@ class SubtitleStreamRanker extends StreamRankerStrategy {
    *
    * - When the previous track has a language: a language match is weighted high
    *   (+3) so it clears the threshold even when codec / title / position differ,
-   *   and mode (forced / hearing-impaired) acts as a tiebreaker among
-   *   same-language tracks. Different-language candidates get no language or mode
+   *   and mode (forced / hearing-impaired) comes first among same-language
+   *   tracks. Different-language candidates get no language or mode
    *   points, so they can never be selected on mode alone (no cross-language
    *   hijack).
    * - When the previous track has NO usable language (common for SRT/SUBRIP):
@@ -233,11 +233,22 @@ class SubtitleStreamRanker extends StreamRankerStrategy {
     // Either the language matched, or the previous track had no language (so mode
     // is the primary identity). Normalize the flags to booleans since
     // IsForced / IsHearingImpaired may be undefined.
-    if (!!prevStream.IsForced === !!stream.IsForced) {
+    const sameForced = !!prevStream.IsForced === !!stream.IsForced;
+    const sameHearingImpaired =
+      !!prevStream.IsHearingImpaired === !!stream.IsHearingImpaired;
+    if (sameForced) {
       score += 2;
     }
-    if (!!prevStream.IsHearingImpaired === !!stream.IsHearingImpaired) {
+    if (sameHearingImpaired) {
       score += 1;
+    }
+    // The same mode outweighs codec, position and title together (4). narrow()
+    // only sorts forced tracks, and only in a known language: this covers the
+    // hearing impaired ones, and the tracks that have no language.
+    const sameLanguage =
+      isSameLanguage || !stream.Language || stream.Language === "und";
+    if (sameForced && sameHearingImpaired && sameLanguage) {
+      score += 4;
     }
 
     return score;

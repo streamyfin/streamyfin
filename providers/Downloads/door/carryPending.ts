@@ -27,6 +27,8 @@ export interface CarryOverPendingResult {
   invalid: number;
 }
 
+type Session = Pick<DoorContext, "api" | "userId">;
+
 interface Carried {
   request: DownloadRequest;
   transfer: Transfer;
@@ -41,10 +43,7 @@ export const isLeftToCarryOver = (itemId: string): boolean =>
   !isCarriedOver() && getPendingDownload(itemId) !== undefined;
 
 /** What the store keeps of a waiting download. Writes nothing. Throws for a damaged one. */
-function convert(
-  pending: PendingDownload,
-  { api, userId }: DoorContext,
-): Carried {
+function convert(pending: PendingDownload, { api, userId }: Session): Carried {
   const { itemId, inputUrl, mediaSource, maxBitrate } = pending;
   if (!itemId || !inputUrl) throw new Error("It has no item or no address");
   const audioStreamIndex = pending.audioStreamIndex ?? 0;
@@ -111,11 +110,11 @@ function isInStore({ id, itemId }: DownloadRecord): boolean {
  *
  * It has to run before the comparison with native, which then says where each one really is.
  *
- * Their file is only read: it stays for a return to that version. Throws when the storage refuses
+ * Their file is only read: it stays for a return to that version, until a sign-out drops it. Throws when the storage refuses
  * a write. Nothing is marked as done then, and the next run skips the titles that made it.
  */
 export function carryOverPending(
-  context: DoorContext,
+  context: Session,
 ): CarryOverPendingResult | undefined {
   if (isCarriedOver()) return undefined;
   const counts = { read: 0, created: 0, skipped: 0, invalid: 0 };

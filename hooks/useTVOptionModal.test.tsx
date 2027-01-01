@@ -44,15 +44,25 @@ jest.mock("@/hooks/useTVBackPress", () => ({
   },
 }));
 // The real scale reads the settings atom, which loads the whole settings UI.
+let mockTextGrowth = 1;
 jest.mock("@/constants/TVTypography", () => ({
   useScaledTVTypography: () => ({ callout: 20 }),
+  useTVTextGrowth: () => mockTextGrowth,
 }));
 /** How many times one press fires onPress, to stand for a remote that fires twice. */
 let mockSelectFires = 1;
 // The real card pulls the TV focus animation and, through it, the whole
 // provider tree. The sheet only needs something to press.
-const MockOptionCard = (props: { label: string; onPress: () => void }) => (
+interface MockOptionCardProps {
+  label: string;
+  onPress: () => void;
+  width: number;
+  height: number;
+}
+const MockOptionCard = (props: MockOptionCardProps) => (
   <Pressable
+    accessibilityRole='button'
+    style={{ width: props.width, height: props.height }}
     onPress={() => {
       for (let fire = 0; fire < mockSelectFires; fire++) props.onPress();
     }}
@@ -61,8 +71,7 @@ const MockOptionCard = (props: { label: string; onPress: () => void }) => (
   </Pressable>
 );
 jest.mock("@/components/tv", () => ({
-  TVOptionCard: (props: { label: string; onPress: () => void }) =>
-    MockOptionCard(props),
+  TVOptionCard: (props: MockOptionCardProps) => MockOptionCard(props),
 }));
 
 const openSheet = async (
@@ -252,5 +261,25 @@ describe("TV option sheet, where the list opens", () => {
     ["every card fits", 3, 4],
   ])("opens at the start when %s", async (_, pick, count) => {
     expect((await openOn(pick, count)).offset).toBe(0);
+  });
+});
+
+// The text of a card grows with the size picked in the settings. In a card that
+// did not, a long audio track spilled over the top and bottom edges.
+describe("TV option sheet, with larger text", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => {
+    mockTextGrowth = 1;
+    jest.useRealTimers();
+  });
+
+  test("grows the cards with their text", async () => {
+    mockTextGrowth = 1.4;
+    await openSheet(false);
+
+    expect(screen.getByRole("button", { name: "French" })).toHaveStyle({
+      width: scaleSize(160) * 1.4,
+      height: scaleSize(75) * 1.4,
+    });
   });
 });
