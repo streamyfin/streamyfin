@@ -193,6 +193,7 @@ export default function IndexLayout() {
                       <HeaderIcon name='more' />
                     </HeaderGlyph>
                   }
+                  isHeaderTrigger
                   title={t("library.options.display")}
                   groups={dropdownGroups}
                 />

@@ -119,6 +119,7 @@ export const ItemMoreMenu: React.FC<Props> = ({
     <>
       <PlatformDropdown
         trigger={TRIGGER}
+        isHeaderTrigger
         groups={groups}
         title={item.Name ?? undefined}
         open={open}

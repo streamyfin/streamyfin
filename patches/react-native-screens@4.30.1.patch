@@ -12,6 +12,23 @@ index 10b64cf..2d4061c 100644
                      layoutParams =
                          AppBarLayout.LayoutParams(
                              AppBarLayout.LayoutParams.MATCH_PARENT,
+diff --git a/android/src/main/java/com/swmansion/rnscreens/ScreenStackHeaderSubview.kt b/android/src/main/java/com/swmansion/rnscreens/ScreenStackHeaderSubview.kt
+index d217bf0c61cf0d764f34671d0e757eca1fe6f705..71337fcc2419490826d0d1264f081d4177916a2e 100644
+--- a/android/src/main/java/com/swmansion/rnscreens/ScreenStackHeaderSubview.kt
++++ b/android/src/main/java/com/swmansion/rnscreens/ScreenStackHeaderSubview.kt
+@@ -19,6 +19,12 @@
+     private var isReactSizeSet = false
+ 
+     var type = Type.LEFT
++
++    init {
++        // Gesture Handler skips a view that clips when a press lands outside it, and with it
++        // the hitSlop of the header's buttons, which are smaller than a touch target.
++        clipChildren = false
++    }
+ 
+     /**
+      * Whether this subview is currently hidden because the header's search bar action view is
 diff --git a/ios/RNSScreenStack.mm b/ios/RNSScreenStack.mm
 index 5da1196..eb93551 100644
 --- a/ios/RNSScreenStack.mm

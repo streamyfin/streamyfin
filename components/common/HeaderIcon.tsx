@@ -80,6 +80,13 @@ const FALLBACK_GLYPHS: Partial<
   castConnected: "cast",
 };
 
+/**
+ * The purple of a header icon that says something is on. Android's buttons are
+ * grey, where the brand color of a fill is too dark for an icon (2.8 to 1).
+ */
+export const HEADER_ON_TINT =
+  Platform.OS === "android" && !Platform.isTV ? Colors.accent : Colors.primary;
+
 /** The disc's share of the icon, the same as the circle in `check_circle`. */
 const PLAYED_DISC_SCALE = 20 / 24;
 /** The check's share of the disc, as on a watched series' poster. */
@@ -133,6 +140,11 @@ export const HeaderIcon: React.FC<Props> = ({
 }) => {
   if (name === "played" && Platform.OS === "android") {
     return <PlayedDisc size={size} color={tintColor} />;
+  }
+
+  // The bundled font has the outline only, for a favorite too.
+  if (name === "favorited" && Platform.OS === "android") {
+    return <Ionicons name='heart' size={size} color={tintColor} />;
   }
 
   const fallbackGlyph = FALLBACK_GLYPHS[name];

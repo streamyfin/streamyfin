@@ -21,7 +21,7 @@ import {
 } from "react-native";
 import { Button } from "@/components/Button";
 import { HeaderButton } from "@/components/common/HeaderButton";
-import { HeaderIcon } from "@/components/common/HeaderIcon";
+import { HEADER_ON_TINT, HeaderIcon } from "@/components/common/HeaderIcon";
 import { Text } from "@/components/common/Text";
 import { HomeHeroCarousel } from "@/components/home/HomeHeroCarousel";
 import { InfiniteScrollingCollectionList } from "@/components/home/InfiniteScrollingCollectionList";
@@ -29,7 +29,6 @@ import { StreamystatsPromotedWatchlists } from "@/components/home/StreamystatsPr
 import { StreamystatsRecommendations } from "@/components/home/StreamystatsRecommendations";
 import { Loader } from "@/components/Loader";
 import { MediaListSection } from "@/components/medialists/MediaListSection";
-import { Colors } from "@/constants/Colors";
 import { UPCOMING_HOME_PAGE_SIZE } from "@/constants/Upcoming";
 import useRouter from "@/hooks/useAppRouter";
 import { useClearHeader } from "@/hooks/useClearHeader";
@@ -162,7 +161,7 @@ const HomeMobile = () => {
         >
           <HeaderIcon
             name='downloads'
-            tintColor={hasDownloads ? Colors.primary : "white"}
+            tintColor={hasDownloads ? HEADER_ON_TINT : "white"}
           />
         </HeaderButton>
       ),

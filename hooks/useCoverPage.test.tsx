@@ -3,6 +3,7 @@ import { act, renderHook } from "@testing-library/react-native";
 import { createStore, Provider } from "jotai";
 import type { ReactNode } from "react";
 import { Platform } from "react-native";
+import { HEADER_ROW_HEIGHT } from "@/constants/Header";
 import { ClearHeaderContext } from "@/hooks/useClearHeader";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { stubReactNative } from "@/test-utils/reactNative";
@@ -95,7 +96,7 @@ describe("useCoverPage", () => {
   test("on Android the header stays clear and nameless, and hears of the scroll", async () => {
     stubReactNative({ OS: "android" });
     const { result, scrollTo, isScrolled } = await setup();
-    expect(result.current.topProps.paddingTop).toBe(50 + 56);
+    expect(result.current.topProps.paddingTop).toBe(50 + HEADER_ROW_HEIGHT);
     await scrollTo(0);
     expect(isScrolled()).toBe(false);
 

@@ -3,7 +3,13 @@ import { FlashList } from "@shopify/flash-list";
 import { useLocalSearchParams } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, Alert, TouchableOpacity, View } from "react-native";
+import {
+  ActivityIndicator,
+  Alert,
+  Platform,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { toast } from "sonner-native";
 import { AudiobookCover } from "@/components/audiobooks/AudiobookCover";
 import { Text } from "@/components/common/Text";
@@ -40,6 +46,8 @@ import {
 import { plainText } from "@/utils/textTools";
 
 const OVERVIEW_LINES = 4;
+/** What the page leaves for its header, which lies over it on iOS too. */
+const HEADER_HEIGHT = Platform.OS === "android" ? HEADER_ROW_HEIGHT : 56;
 
 /**
  * A book: cover, who wrote and reads it, how far in, its description, the
@@ -160,7 +168,7 @@ export default function AudiobookScreen() {
 
   const top = (
     <View
-      style={{ paddingTop: insets.top + HEADER_ROW_HEIGHT }}
+      style={{ paddingTop: insets.top + HEADER_HEIGHT }}
       className='px-5 pb-2'
     >
       <View className='items-center'>

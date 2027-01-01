@@ -6,10 +6,11 @@ import {
   StyleSheet,
   TextInput,
   type TextInputInstance,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { Colors } from "@/constants/Colors";
-import { HEADER_FILL } from "@/constants/Header";
+import { HEADER_FILL, HEADER_SEARCH_WIDTH } from "@/constants/Header";
 
 export interface HeaderSearchFieldRef {
   focus: () => void;
@@ -28,6 +29,7 @@ interface Props {
  */
 export const HeaderSearchField: React.FC<Props> = ({ ref, onChangeText }) => {
   const { t } = useTranslation();
+  const { width } = useWindowDimensions();
   const input = useRef<TextInputInstance>(null);
   const [text, setText] = useState("");
 
@@ -43,7 +45,12 @@ export const HeaderSearchField: React.FC<Props> = ({ ref, onChangeText }) => {
   );
 
   return (
-    <View style={styles.field}>
+    <View
+      style={[
+        styles.field,
+        width >= HEADER_SEARCH_WIDTH.fillsBelow && styles.wideWindow,
+      ]}
+    >
       <Ionicons name='search' size={20} color={Colors.foregroundMuted} />
       <TextInput
         ref={input}
@@ -85,6 +92,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderRadius: HEADER_FILL.height / 2,
     backgroundColor: Colors.surfaceRaised,
+  },
+  wideWindow: {
+    width: HEADER_SEARCH_WIDTH.share,
+    minWidth: HEADER_SEARCH_WIDTH.min,
+    alignSelf: "center",
   },
   input: {
     flex: 1,

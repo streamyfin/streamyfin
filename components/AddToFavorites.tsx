@@ -2,9 +2,8 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import type { FC } from "react";
 import { useTranslation } from "react-i18next";
 import { View, type ViewProps } from "react-native";
-import { HeaderIcon } from "@/components/common/HeaderIcon";
+import { HEADER_ON_TINT, HeaderIcon } from "@/components/common/HeaderIcon";
 import { RoundButton } from "@/components/RoundButton";
-import { Colors } from "@/constants/Colors";
 import { useFavorite } from "@/hooks/useFavorite";
 
 interface Props extends ViewProps {
@@ -30,7 +29,7 @@ export const AddToFavorites: FC<Props> = ({ item, ...props }) => {
       >
         <HeaderIcon
           name={isFavorite ? "favorited" : "favorite"}
-          tintColor={isFavorite ? Colors.primary : "white"}
+          tintColor={isFavorite ? HEADER_ON_TINT : "white"}
         />
       </RoundButton>
     </View>

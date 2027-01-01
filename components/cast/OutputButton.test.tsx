@@ -1,7 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { Platform } from "react-native";
-import { Colors } from "@/constants/Colors";
 import {
   type CastDoubleState,
   castDoubleTarget,
@@ -51,6 +50,7 @@ jest.mock("@/hooks/usePlayMedia", () => ({
 /** The glyphs the button drew, latest last. */
 const mockIcons: { name: string; tintColor?: string }[] = [];
 jest.mock("@/components/common/HeaderIcon", () => ({
+  HEADER_ON_TINT: "header-on",
   HeaderIcon: (props: { name: string; tintColor?: string }) => {
     mockIcons.push(props);
     return null;
@@ -179,7 +179,7 @@ test("tinted and labelled when connected", async () => {
   await render(<OutputButton />);
   expect(mockIcons.at(-1)).toEqual({
     name: "castConnected",
-    tintColor: Colors.primary,
+    tintColor: "header-on",
   });
   expect(screen.getByLabelText(LABEL).props.accessibilityValue).toEqual({
     text: "accessibility.cast_connected",

@@ -8,7 +8,11 @@ import {
   View,
   type ViewProps,
 } from "react-native";
-import { HeaderGlyph } from "@/components/common/HeaderButton";
+import {
+  HeaderButton,
+  HeaderGlyph,
+  headerPress,
+} from "@/components/common/HeaderButton";
 import { HeaderIcon } from "@/components/common/HeaderIcon";
 import type { MovieDetails, TvDetails } from "@/utils/seerr/types";
 
@@ -42,6 +46,19 @@ export const ItemActions = ({ item, ...props }: Props) => {
       console.error("Failed to open trailer link:", err);
     }
   }, [trailerLink, t]);
+
+  // Android's header buttons have a fill and a ripple.
+  if (headerPress()) {
+    return (
+      <View {...props}>
+        {trailerLink && (
+          <HeaderButton onPress={openTrailer}>
+            <HeaderIcon name='trailer' />
+          </HeaderButton>
+        )}
+      </View>
+    );
+  }
 
   return (
     <View className='' {...props}>

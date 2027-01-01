@@ -33,7 +33,12 @@ import {
   type LegacyPressableProps as PressableProps,
 } from "react-native-gesture-handler";
 import { Colors } from "@/constants/Colors";
-import { HEADER_FILL } from "@/constants/Header";
+import {
+  HEADER_FILL,
+  HEADER_RIPPLE_ALPHA,
+  HEADER_TOUCH_TARGET,
+} from "@/constants/Header";
+import { withAlpha } from "@/utils/color";
 
 /**
  * Render every header icon at this size. Icon fonts share a common em square,
@@ -58,8 +63,12 @@ const HEADER_BUTTON_GAP = 16;
 /** Grows the icon box to the 44pt minimum touch target from Apple's HIG. */
 const HEADER_HIT_SLOP = 10;
 
-/** Android's buttons are a fill apart, which a larger slop would reach across. */
-const FILLED_HIT_SLOP = HEADER_FILL.gap / 2;
+/** Grows a fill to the touch target around it, which ends where the next one's starts. */
+const filledHitSlop = (width: number) => {
+  const beside = (HEADER_TOUCH_TARGET - width) / 2;
+  const above = (HEADER_TOUCH_TARGET - HEADER_FILL.height) / 2;
+  return { left: beside, right: beside, top: above, bottom: above };
+};
 
 /**
  * The fill behind a header button on Android, as large as the button: its
@@ -89,13 +98,34 @@ export const headerFill = ({
       }
     : null;
 
-/** The box of a glyph that opens a menu: what a `HeaderButton` is to a press. */
+/**
+ * How a header button is pressed on Android: where, and the ripple on its
+ * fill. Undefined where the system draws the header's buttons.
+ */
+export const headerPress = ({
+  leading = false,
+  text = false,
+} = {}): Pick<PressableProps, "hitSlop" | "android_ripple"> | undefined =>
+  headerFill()
+    ? {
+        hitSlop: filledHitSlop(
+          // A word is as wide as the target by itself.
+          text
+            ? HEADER_TOUCH_TARGET
+            : leading
+              ? HEADER_FILL.leadingWidth
+              : HEADER_FILL.width,
+        ),
+        // On the fill, which gives it its shape: in the foreground it would be square.
+        android_ripple: {
+          color: withAlpha(Colors.white, HEADER_RIPPLE_ALPHA),
+        },
+      }
+    : undefined;
+
+/** The box of a glyph that opens a menu, as large as a `HeaderButton`'s. */
 export const HeaderGlyph: React.FC<PropsWithChildren> = ({ children }) => (
-  <View
-    style={
-      headerFill() ?? { height: HEADER_ICON_SIZE, width: HEADER_ICON_SIZE }
-    }
-  >
+  <View style={{ height: HEADER_ICON_SIZE, width: HEADER_ICON_SIZE }}>
     {children}
   </View>
 );
@@ -129,7 +159,11 @@ export const HeaderButton: React.FC<PropsWithChildren<HeaderButtonProps>> = ({
   ...props
 }) => (
   <Pressable
-    hitSlop={headerFill() ? FILLED_HIT_SLOP : HEADER_HIT_SLOP}
+    hitSlop={HEADER_HIT_SLOP}
+    {...headerPress({
+      leading: placement === "left",
+      text: variant === "text",
+    })}
     style={[
       {
         height: HEADER_ICON_SIZE,

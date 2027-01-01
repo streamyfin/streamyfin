@@ -9,7 +9,8 @@ import path from "node:path";
 // tab bar let that press go by, so that JavaScript closes the sheet.
 //
 // On Android, Material 1.14 paints the bar of a clear header grey once a page
-// with a RefreshControl scrolls, and it stays so. The patch turns that off.
+// with a RefreshControl scrolls, and it stays so. The patch turns that off. It
+// also lets the presses beside a header button's fill through to the button.
 //
 // This is native code, which Jest cannot run: the spec only says that the patch
 // is there, each for its platform. The patch is keyed to one version, so after a bump
@@ -53,4 +54,15 @@ it("keeps Android's bar from taking a color of its own on scroll", () => {
   expect(bar.slice(0, bar.indexOf("layoutParams"))).toContain(
     "isLiftOnScroll = false",
   );
+});
+
+it("lets a press beside an Android header button reach it", () => {
+  const source = readFileSync(
+    path.join(
+      root,
+      "android/src/main/java/com/swmansion/rnscreens/ScreenStackHeaderSubview.kt",
+    ),
+    "utf8",
+  );
+  expect(source).toContain("clipChildren = false");
 });

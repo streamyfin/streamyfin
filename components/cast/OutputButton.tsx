@@ -12,7 +12,7 @@ import {
   HeaderButton,
   type HeaderButtonProps,
 } from "@/components/common/HeaderButton";
-import { HeaderIcon } from "@/components/common/HeaderIcon";
+import { HEADER_ON_TINT, HeaderIcon } from "@/components/common/HeaderIcon";
 import { Colors } from "@/constants/Colors";
 import {
   presentOutputPicker,
@@ -87,17 +87,18 @@ export function OutputButton({
       logAndCaptureError("The output sheet failed to open", error);
     }
   };
+  const onTint = variant === "header" ? HEADER_ON_TINT : Colors.primary;
   const glyph =
     target.state === "connecting" ? (
       <ActivityIndicator
         testID='output-button-connecting'
         size='small'
-        color={Colors.primary}
+        color={onTint}
       />
     ) : (
       <HeaderIcon
         name={connected ? "castConnected" : "cast"}
-        tintColor={connected ? Colors.primary : idleTint}
+        tintColor={connected ? onTint : idleTint}
       />
     );
   const accessibility = {
