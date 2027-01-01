@@ -228,6 +228,34 @@ describe("the native player's stream headers", () => {
     });
   });
 
+  // The playlist is a file on the device: the address to judge is the server's.
+  test("carry the Authorization on a remote source resumed through a local playlist", async () => {
+    setJellyfinHeaders({ "X-Proxy": "secret" }, SERVER);
+
+    expect(
+      await streamHeaders({
+        url: "file:///cache/resume-playlist/session-1/master.m3u8",
+        remote: true,
+        transcodingUrl: "/videos/1/master.m3u8",
+      }),
+    ).toEqual({
+      "Accept-Language": "sv",
+      Authorization: 'MediaBrowser Token=""',
+      "X-Proxy": "secret",
+    });
+  });
+
+  test("leave the Authorization out of a remote source played from its own host", async () => {
+    setJellyfinHeaders({ "X-Proxy": "secret" }, SERVER);
+
+    expect(
+      await streamHeaders({
+        url: "https://cdn.example/film.mp4",
+        remote: true,
+      }),
+    ).toBeUndefined();
+  });
+
   // A header of that name takes the place of the login.
   test("leave the Authorization out of a remote source whose address holds a login", async () => {
     expect(

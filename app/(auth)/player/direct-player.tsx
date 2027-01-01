@@ -1480,9 +1480,10 @@ export default function DirectPlayerPage() {
       // in its address.
       if (
         !isRemoteStream ||
-        (!hasHeaders(required) &&
-          !hasUrlLogin(stream.url) &&
-          isUrlForBaseUrl(stream.url, api?.basePath ?? ""))
+        (!!requestUrl &&
+          !hasHeaders(required) &&
+          !hasUrlLogin(requestUrl) &&
+          isUrlForBaseUrl(requestUrl, api?.basePath ?? ""))
       ) {
         headers.Authorization = STREAM_AUTHORIZATION;
       }

@@ -3662,6 +3662,27 @@ describe("direct player stop report", () => {
     });
   });
 
+  // The playlist is a file on the device: the address to judge is the server's.
+  test("sends the Authorization on a remote source resumed through a local playlist", async () => {
+    mockStreamHold.remote = true;
+    mockStreamHold.url = "file:///cache/resume-playlist/s1/master.m3u8";
+    mockTranscodingUrl = "/videos/item-1/master.m3u8";
+    await openPlayer();
+
+    expect(mockPlayerProps?.source?.headers).toEqual({
+      "Accept-Language": "sv",
+      Authorization: 'MediaBrowser Token=""',
+    });
+  });
+
+  test("sends no header to the host of a remote source played directly", async () => {
+    mockStreamHold.remote = true;
+    mockStreamHold.url = "https://cdn.example/film.mp4";
+    await openPlayer();
+
+    expect(mockPlayerProps?.source?.headers).toBeUndefined();
+  });
+
   // A header of that name takes the place of the login.
   test("keeps the Authorization off a remote source whose address holds a login", async () => {
     mockStreamHold.remote = true;
