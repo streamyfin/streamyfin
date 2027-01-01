@@ -269,7 +269,12 @@ export default function SearchPage() {
         headers: getIntegrationHeaders("marlin", settings.marlinServerUrl),
       });
 
-      return response.data.ids ?? [];
+      // A proxy's sign in page or an error object is no empty result.
+      const ids: unknown = response.data?.ids;
+      if (!Array.isArray(ids)) {
+        throw new Error("The answer holds no search results");
+      }
+      return ids;
     },
     [api, searchEngine, settings],
   );

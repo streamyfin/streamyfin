@@ -1,5 +1,5 @@
-// Spec for app/(auth)/(tabs)/(search)/index.tsx with Streamystats as the search
-// engine. The rest of the page is in SearchPage.test.tsx.
+// Spec for app/(auth)/(tabs)/(search)/index.tsx with Streamystats or Marlin as the
+// search engine. The rest of the page is in SearchPage.test.tsx.
 import { act, render, screen, waitFor } from "@testing-library/react-native";
 import axios from "axios";
 import MockAdapter from "axios-mock-adapter";
@@ -71,7 +71,8 @@ jest.mock("@/components/seerr/SeerrIndexPage", () => ({
     .SeerrSearchSort,
 }));
 
-const streamystats = new MockAdapter(axios);
+/** Streamystats or Marlin, whichever is the engine. */
+const searchServer = new MockAdapter(axios);
 
 /** What Jellyfin has, by the ids or the types it is asked for. */
 const ITEMS = [
@@ -110,12 +111,12 @@ const search = async (text: string) => {
 };
 
 describe("SearchPage with Streamystats", () => {
-  beforeEach(() => streamystats.reset());
+  beforeEach(() => searchServer.reset());
 
   // People were asked for as actors only, so a director was never found, and
   // the Collections row was filled with movies.
   test("finds directors, and asks Jellyfin for collections", async () => {
-    streamystats.onAny().reply((config) => {
+    searchServer.onAny().reply((config) => {
       const type = new URL(config.url ?? "").searchParams.get("type");
       if (type === "movies") return [200, { data: { movies: ["m1"] } }];
       if (type === "people") {
@@ -132,7 +133,7 @@ describe("SearchPage with Streamystats", () => {
   });
 
   test("takes an empty answer for what it is", async () => {
-    streamystats.onAny().reply(200, { data: { movies: [], total: 0 } });
+    searchServer.onAny().reply(200, { data: { movies: [], total: 0 } });
 
     const api = await search("nolan");
 
@@ -147,16 +148,16 @@ describe("SearchPage with Streamystats", () => {
 
   // It used to say there were no results.
   test.each([
-    ["is down", () => streamystats.onAny().networkError()],
-    ["does not answer", () => streamystats.onAny().timeout()],
-    ["fails", () => streamystats.onAny().reply(502)],
+    ["is down", () => searchServer.onAny().networkError()],
+    ["does not answer", () => searchServer.onAny().timeout()],
+    ["fails", () => searchServer.onAny().reply(502)],
     [
       "answers with an error",
-      () => streamystats.onAny().reply(200, { error: "Server not found" }),
+      () => searchServer.onAny().reply(200, { error: "Server not found" }),
     ],
     [
       "is behind a proxy's sign in page",
-      () => streamystats.onAny().reply(200, "<!DOCTYPE html>"),
+      () => searchServer.onAny().reply(200, "<!DOCTYPE html>"),
     ],
   ])("asks Jellyfin when Streamystats %s", async (_name, fail) => {
     fail();
@@ -165,5 +166,46 @@ describe("SearchPage with Streamystats", () => {
 
     await waitFor(() => screen.getByText("Interstellar"));
     await waitFor(() => screen.getByText("Christopher Nolan"));
+  });
+});
+
+describe("SearchPage with Marlin", () => {
+  const { settings } = jest.requireMock("@/utils/atoms/settings").useSettings();
+
+  beforeEach(() => {
+    searchServer.reset();
+    settings.searchEngine = "Marlin";
+    settings.marlinServerUrl = "https://marlin.example.com";
+  });
+  afterEach(() => {
+    settings.searchEngine = "Streamystats";
+  });
+
+  test("shows what Marlin finds", async () => {
+    searchServer.onAny().reply(200, { ids: ["d1"] });
+
+    const api = await search("nolan");
+
+    await waitFor(() =>
+      expect(screen.getAllByText("Christopher Nolan").length).toBeGreaterThan(
+        0,
+      ),
+    );
+    expect(
+      api.mock.history.get.filter((request) =>
+        /persons/i.test(request.url ?? ""),
+      ),
+    ).toHaveLength(0);
+  });
+
+  test.each([
+    ["an error object", { error: "down" }],
+    ["a proxy's sign in page", "<!DOCTYPE html>"],
+  ])("asks Jellyfin when the answer is %s", async (_name, body) => {
+    searchServer.onAny().reply(200, body);
+
+    await search("nolan");
+
+    await waitFor(() => screen.getByText("Interstellar"));
   });
 });
