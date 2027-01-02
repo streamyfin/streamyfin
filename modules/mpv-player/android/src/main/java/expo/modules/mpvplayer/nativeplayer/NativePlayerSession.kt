@@ -146,6 +146,10 @@ class NativePlayerSession(
     // this so the wait it left behind cannot hand over a stream nobody asked for.
     private var loadGeneration = 0L
 
+    // The stream waiting for its display mode: not the engine's yet, so a play or pause given meanwhile is recorded on
+    // it rather than lost, as pendingConfig does for a stream waiting for its surface.
+    private var awaitingDisplayConfig: PlayerPresentConfigRecord? = null
+
     /** The play state the PiP window's buttons were last built for. */
     private var pipActionsPlaying: Boolean? = null
 
@@ -172,9 +176,9 @@ class NativePlayerSession(
             dismiss(reason)
         }
         viewModel.onLocalTransport = { playing ->
-            // A stream waiting for its surface opens as last asked, and one that opens paused never plays to let
-            // the screen sleep (see load).
-            pendingConfig?.let {
+            // A stream waiting for its surface, or for its display mode, opens as last asked, and one that opens paused
+            // never plays to let the screen sleep (see load).
+            (pendingConfig ?: awaitingDisplayConfig)?.let {
                 it.stream.autoplay = playing
                 playbackStarted = !playing
             }
@@ -839,7 +843,12 @@ class NativePlayerSession(
 
     private fun startStream(config: PlayerPresentConfigRecord) {
         val loadConfig = config.stream.toVideoLoadConfig() ?: return
+        // Before the surface guard: a stream that arrives with no surface still supersedes the wait a previous one left
+        // behind, or that one would load over it as soon as the display settles.
+        val generation = ++loadGeneration
         if (!rendererStarted || !surfaceReady) {
+            // This one queues in pendingConfig; the wait it superseded holds no intent of its own any more.
+            awaitingDisplayConfig = null
             pendingConfig = config
             return
         }
@@ -861,25 +870,32 @@ class NativePlayerSession(
         }
 
         // The window applies a mode it was asked for a few frames later, and the load is what builds the video decoder
-        // and the HDMI audio output: hand the stream over once the display reports the mode it plays on.
-        val generation = ++loadGeneration
-        awaitDisplayMode(requestedModeId, generation) { loadStream(config, loadConfig) }
+        // and the HDMI audio output: hand the stream over once the display reports the mode it plays on. Until then it
+        // is not the engine's, so a play or pause given meanwhile is recorded on it (onLocalTransport).
+        awaitingDisplayConfig = config
+        awaitDisplayMode(requestedModeId, generation, pauseOutgoing = lastLoadedUrl != null) {
+            loadStream(config, loadConfig)
+        }
     }
 
     /** What [startStream] does once the display is on the mode the stream plays on. */
     private fun loadStream(config: PlayerPresentConfigRecord, loadConfig: VideoLoadConfig) {
+        awaitingDisplayConfig = null
+        // A play or pause given while the display settled wins over the one the config carried: those requests reached
+        // the outgoing stream, and a stream that opens paused never plays to let the screen sleep.
+        val stream = loadConfig.copy(autoplay = config.stream.autoplay)
         // A new stream draws on the surface it opens on: the recovery due after a return would load it again at once,
         // and mpv could fail to open it. Not the same stream: ExoPlayer skips that load, and still needs the recovery.
-        if (loadConfig.url != lastLoadedUrl) mainHandler.removeCallbacks(recoverResumeRunnable)
-        lastLoadedUrl = loadConfig.url
-        engine?.load(loadConfig)
+        if (stream.url != lastLoadedUrl) mainHandler.removeCallbacks(recoverResumeRunnable)
+        lastLoadedUrl = stream.url
+        engine?.load(stream)
 
         // mpv's pause property is global and survives loadfile, and keep-open=
         // always leaves it paused at EOF — so a swap into the next episode
         // inherits pause=yes and sits on the first frame. A fresh handle starts
         // unpaused, which is why only the swap looked broken. Mirror of
         // PlayerEngine.swift / MpvPlayerView.loadVideo: honor stream.autoplay.
-        if (loadConfig.autoplay) {
+        if (stream.autoplay) {
             engine?.play()
         } else {
             engine?.pause()
@@ -914,7 +930,7 @@ class NativePlayerSession(
         // the player plays never pauses or resumes.
         emit(
             "onLoad",
-            mapOf("url" to loadConfig.url, "muted" to viewModel.isMuted, "isPlaying" to loadConfig.autoplay),
+            mapOf("url" to stream.url, "muted" to viewModel.isMuted, "isPlaying" to stream.autoplay),
         )
     }
 
@@ -922,11 +938,19 @@ class NativePlayerSession(
      * Runs [onSettled] once the display reports [modeId], or at the timeout when it never does; nothing to wait for
      * runs it at once.
      */
-    private fun awaitDisplayMode(modeId: Int?, generation: Long, onSettled: () -> Unit) {
+    private fun awaitDisplayMode(
+        modeId: Int?,
+        generation: Long,
+        pauseOutgoing: Boolean,
+        onSettled: () -> Unit,
+    ) {
         if (modeId == null) {
             onSettled()
             return
         }
+        // The outgoing stream is released only when the load runs: a playing one can reach its end first, and its
+        // playbackEnded would close the player over the replacement still waiting here.
+        if (pauseOutgoing) engine?.pause()
         val settle = DisplayModeSettle(modeId, DISPLAY_SETTLE_TIMEOUT_MS)
         val started = SystemClock.elapsedRealtime()
         val poll = object : Runnable {
@@ -1178,6 +1202,7 @@ class NativePlayerSession(
         runOnMain {
             // A load still waiting for the display must not open a stream into a player that is closing.
             loadGeneration++
+            awaitingDisplayConfig = null
             val activity = hostActivity
             viewModel.willTeardown()
             // The sheet the player opened goes with it: left over the app, its hand-off would reach a closed player.

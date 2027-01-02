@@ -116,6 +116,50 @@ class NativePlayerSessionDisplayModeTest {
         assertEquals(listOf("load", "play"), engine.asked)
     }
 
+    // A stream that arrives with no surface still supersedes the one waiting: its wait must not hand it over afterwards.
+    @Test
+    fun aStreamThatArrivesWithNoSurfaceSupersedesTheWait() {
+        openTheFilm(contentFrameRate = 23.976025)
+        assertEquals(emptyList<String>(), engine.asked)
+
+        session.surfaceDestroyed(holder)
+        session.load(config(23.976025))
+
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertEquals("the superseded stream never loads", emptyList<String>(), engine.asked)
+
+        session.surfaceCreated(holder)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertEquals("the stream queued behind it does", listOf("load", "play"), engine.asked)
+    }
+
+    // A pause given while the display settles wins over the autoplay the config carried, as it does for a stream
+    // waiting for its surface: the load must not play it back.
+    @Test
+    fun aPauseGivenDuringTheDisplayWaitWins() {
+        openTheFilm(contentFrameRate = 23.976025)
+        assertEquals(emptyList<String>(), engine.asked)
+
+        viewModel.pause()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+
+        // The pause reaches the outgoing engine, then the stream opens paused.
+        assertEquals(listOf("pause", "load", "pause"), engine.asked)
+    }
+
+    // An in-place swap holds the outgoing stream while the display settles: a playing one must not reach its end over
+    // the replacement, whose playbackEnded would close the player.
+    @Test
+    fun aSwapHoldsTheOutgoingStreamWhileTheDisplaySettles() {
+        openTheFilm(contentFrameRate = null)
+        assertEquals(listOf("load", "play"), engine.asked)
+        engine.asked.clear()
+
+        session.load(config(23.976025))
+
+        assertEquals(listOf("pause"), engine.asked)
+    }
+
     private fun openTheFilm(contentFrameRate: Double?) {
         session.present(config(contentFrameRate), promise)
         PlayerTestLooper.run()
