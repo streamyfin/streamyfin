@@ -147,17 +147,17 @@ class NativePlayerSessionDisplayModeTest {
         assertEquals(listOf("pause", "load", "pause"), engine.asked)
     }
 
-    // An in-place swap holds the outgoing stream while the display settles: a playing one must not reach its end over
-    // the replacement, whose playbackEnded would close the player.
+    // An in-place swap leaves the outgoing stream playing while the display settles: what keeps its end and its
+    // position off the replacement is the gate on the engine's reports (GatedEngineReportsTest), not a pause.
     @Test
-    fun aSwapHoldsTheOutgoingStreamWhileTheDisplaySettles() {
+    fun aSwapWaitsWithoutTouchingTheOutgoingStream() {
         openTheFilm(contentFrameRate = null)
         assertEquals(listOf("load", "play"), engine.asked)
         engine.asked.clear()
 
         session.load(config(23.976025))
 
-        assertEquals(listOf("pause"), engine.asked)
+        assertEquals(emptyList<String>(), engine.asked)
     }
 
     private fun openTheFilm(contentFrameRate: Double?) {

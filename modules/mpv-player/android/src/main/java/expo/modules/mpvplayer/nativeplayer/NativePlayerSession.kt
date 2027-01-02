@@ -244,7 +244,7 @@ class NativePlayerSession(
                 // A remote Play can open the player over the app's sheet: the sheet goes first, as on iOS.
                 OutputPickerPresenter.dismissForPlayer()
                 val newEngine = createEngine(activity, config)
-                newEngine.delegate = viewModel
+                newEngine.delegate = GatedEngineReports(viewModel) { awaitingDisplayConfig == null }
                 viewModel.engine = newEngine
                 viewModel.applyCapabilities(pictureInPictureSupported = isPiPSupported(), allowCast = config.ui.allowCast)
                 // The Cast sheet, open from now on, and the player's own texts take their strings from here: the
@@ -873,9 +873,7 @@ class NativePlayerSession(
         // and the HDMI audio output: hand the stream over once the display reports the mode it plays on. Until then it
         // is not the engine's, so a play or pause given meanwhile is recorded on it (onLocalTransport).
         awaitingDisplayConfig = config
-        awaitDisplayMode(requestedModeId, generation, pauseOutgoing = lastLoadedUrl != null) {
-            loadStream(config, loadConfig)
-        }
+        awaitDisplayMode(requestedModeId, generation) { loadStream(config, loadConfig) }
     }
 
     /** What [startStream] does once the display is on the mode the stream plays on. */
@@ -941,16 +939,12 @@ class NativePlayerSession(
     private fun awaitDisplayMode(
         modeId: Int?,
         generation: Long,
-        pauseOutgoing: Boolean,
         onSettled: () -> Unit,
     ) {
         if (modeId == null) {
             onSettled()
             return
         }
-        // The outgoing stream is released only when the load runs: a playing one can reach its end first, and its
-        // playbackEnded would close the player over the replacement still waiting here.
-        if (pauseOutgoing) engine?.pause()
         val settle = DisplayModeSettle(modeId, DISPLAY_SETTLE_TIMEOUT_MS)
         val started = SystemClock.elapsedRealtime()
         val poll = object : Runnable {
