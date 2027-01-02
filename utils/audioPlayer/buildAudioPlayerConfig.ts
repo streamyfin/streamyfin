@@ -178,7 +178,7 @@ interface Skips {
   forward: number;
 }
 
-const audioPlayerStrings = (
+export const audioPlayerStrings = (
   t: TFunction,
   skips: Skips,
 ): Required<AudioPlayerStrings> => ({

@@ -19,6 +19,7 @@ type TabBar = (props: MaterialTopTabBarProps) => ReactElement;
 const withTabBar = (tabs: (tabBar?: TabBar) => ReactElement) =>
   Platform.OS === "android" ? <ChipTabs>{tabs}</ChipTabs> : tabs();
 
+// Spec: components/livetv/liveTvTabs.test.tsx, since a file here would be a route.
 const Layout = () => {
   const { t } = useTranslation();
   // On TV, skip the Material Top Tab Navigator and render children directly
@@ -34,7 +35,7 @@ const Layout = () => {
 
   return (
     <>
-      <Stack.Screen options={{ title: "Live TV" }} />
+      <Stack.Screen options={{ title: t("live_tv.title") }} />
       {withTabBar((tabBar) => (
         <TopTabs
           keyboardDismissMode='none'
@@ -43,9 +44,8 @@ const Layout = () => {
           screenOptions={{
             tabBarBounces: true,
             tabBarLabelStyle: { fontSize: 10 },
-            tabBarItemStyle: {
-              width: 100,
-            },
+            // A long name widens its tab instead of breaking in the middle.
+            tabBarItemStyle: { width: "auto", minWidth: 100 },
             tabBarStyle: { backgroundColor: "black" },
             animationEnabled: true,
             // TopTabPage says why, and does the waiting. See TopTabPage.test.tsx.
@@ -59,7 +59,7 @@ const Layout = () => {
             <TopTabs.Screen
               key={name}
               name={name}
-              options={tabBar && { title: t(`live_tv.tabs.${name}`) }}
+              options={{ title: t(`live_tv.tabs.${name}`) }}
             />
           ))}
         </TopTabs>

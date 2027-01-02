@@ -300,7 +300,7 @@ private fun ScrubberBar(
                 previewThumbnail?.let { bmp ->
                     Image(
                         bitmap = bmp.asImageBitmap(),
-                        contentDescription = "Scrub Preview",
+                        contentDescription = viewModel.strings.get("scrubPreview", "Scrub Preview"),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )

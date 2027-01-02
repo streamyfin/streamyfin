@@ -72,6 +72,7 @@ interface SessionCardProps {
 const SESSION_POSTER_WIDTH = 80;
 
 const SessionCard = ({ session }: SessionCardProps) => {
+  const { t } = useTranslation();
   const api = useAtomValue(apiAtom);
   const [remainingTicks, setRemainingTicks] = useState<number>(0);
 
@@ -239,7 +240,9 @@ const SessionCard = ({ session }: SessionCardProps) => {
                 )}
               </Text>
               <Text className='text-xs opacity-50 align-right text-right'>
-                {formatTimeString(remainingTicks, "tick")} left
+                {t("home.sessions.time_left", {
+                  time: formatTimeString(remainingTicks, "tick"),
+                })}
               </Text>
             </View>
             <View className='align-bottom bg-gray-800 h-1'>

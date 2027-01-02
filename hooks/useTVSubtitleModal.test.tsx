@@ -24,6 +24,10 @@ const mockRouter = {
   }),
   push: jest.fn(),
 };
+jest.mock(
+  "expo-router/react-navigation",
+  () => jest.requireActual("@/test-utils/expoRouter").reactNavigationModule,
+);
 jest.mock("@/hooks/useAppRouter", () => ({
   __esModule: true,
   default: () => mockRouter,
@@ -277,6 +281,19 @@ describe("TV subtitle sheet", () => {
 
     expect(changeDelay).toHaveBeenCalledWith(0.25);
     expect(screen.getByText("+0.25 s")).toBeTruthy();
+  });
+
+  test("marks a machine translated result in the user's language", async () => {
+    mockSearchResults = [
+      { ...frenchResult, aiTranslated: true } as typeof frenchResult,
+    ];
+    await openSheet(true);
+    await fireEvent.press(screen.getByText("player.download"));
+    await act(async () => {
+      jest.advanceTimersByTime(TVSheetTiming.tabContentDelayMs);
+    });
+
+    expect(screen.getByText("player.ai_translated")).toBeTruthy();
   });
 
   // Presses on the other results are dropped while one downloads, five

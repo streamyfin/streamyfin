@@ -21,17 +21,17 @@ const TTL_KEYS: Record<number, string> = {
 export const autoBitrateTtlLabel = (t: TFunction, minutes: number): string =>
   TTL_KEYS[minutes] ? t(TTL_KEYS[minutes]) : `${minutes} min`;
 
-/** A floor in the server's network: in Mb/s, as the qualities are named. */
+/** A floor in the server's network: in Mbps, as the qualities are named. */
 export const autoBitrateFloorLabel = (t: TFunction, bitrate: number): string =>
   bitrate === 0
     ? t("home.settings.quality.in_network_min_none")
-    : `${bitrate / 1_000_000} Mb/s`;
+    : `${bitrate / 1_000_000} Mbps`;
 
-/** A measured bitrate in Mb/s, to a tenth. */
+/** A measured bitrate in Mbps, to a tenth. */
 export const megabitsLabel = (bitrate: number, language: string) =>
   `${new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(
     bitrate / 1_000_000,
-  )} Mb/s`;
+  )} Mbps`;
 
 /**
  * What the settings say of Auto's last measure: the bitrate it streams at,
@@ -84,11 +84,8 @@ export const autoQualityLabel = (
     reasons.length === 1 &&
     reasons[0] === "ContainerBitrateExceedsLimit" &&
     (stream.mediaSource.Bitrate ?? 0) > limit;
-  // On a narrow panel the line wraps before the bitrate, never inside it: text
-  // can break at the space, and after the slash of its unit.
-  const bitrate = megabitsLabel(limit, language)
-    .replace(" ", "\u00A0")
-    .replace("/", "/\u2060");
+  // On a narrow panel the line wraps before the bitrate, never inside it.
+  const bitrate = megabitsLabel(limit, language).replace(" ", "\u00A0");
   return isCause
     ? t("player.technical_info.auto_transcoded", { bitrate })
     : t("player.technical_info.auto_up_to", { bitrate });

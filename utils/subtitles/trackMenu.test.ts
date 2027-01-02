@@ -425,3 +425,14 @@ describe("buildAudioMenu", () => {
     expect(rows[0].language).toBe("jpn");
   });
 });
+
+// The identity `t` of the specs answers the key.
+test("a track with neither a title nor a language gets a translated name", () => {
+  const { DisplayTitle: _title, Language: _language, ...bare } = sub(3);
+  const [, row] = buildSubtitleMenu([bare], {
+    selectedIndex: SUBTITLES_OFF,
+    offLabel: "off",
+    isTranscoding: false,
+  });
+  expect(row.label).toBe("common.track_number");
+});

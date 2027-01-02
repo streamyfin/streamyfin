@@ -410,7 +410,7 @@ test.each<[string, BaseItemDto, number | undefined, [string, string][]]>([
     80_613_376,
     [
       ["size", "76.88 MB"],
-      ["play_method", "Direct Play"],
+      ["play_method", "player.technical_info.direct_play"],
     ],
   ],
   [
@@ -420,7 +420,7 @@ test.each<[string, BaseItemDto, number | undefined, [string, string][]]>([
     [
       ["audio_codec", "FLAC"],
       ["size", "76.88 MB"],
-      ["play_method", "Direct Play"],
+      ["play_method", "player.technical_info.direct_play"],
     ],
   ],
   [
@@ -429,14 +429,14 @@ test.each<[string, BaseItemDto, number | undefined, [string, string][]]>([
     3_000_000,
     [
       ["size", "2.86 MB"],
-      ["play_method", "Direct Play"],
+      ["play_method", "player.technical_info.direct_play"],
     ],
   ],
   [
     "how it plays, its size unknown",
     described,
     undefined,
-    [["play_method", "Direct Play"]],
+    [["play_method", "player.technical_info.direct_play"]],
   ],
 ])(
   "the technical info of a file on the phone: %s",
@@ -784,7 +784,7 @@ describe("a book", () => {
       },
       [
         [size, "76.88 MB"],
-        [method, "Transcoding"],
+        [method, "home.downloads.transcoding"],
       ],
     ],
     // A file on the device needs no server to describe it: the book's page did.
@@ -797,7 +797,7 @@ describe("a book", () => {
       },
       [
         [size, "76.88 MB"],
-        [method, "Direct Play"],
+        [method, "player.technical_info.direct_play"],
       ],
     ],
     ["nothing known of it", {}, []],

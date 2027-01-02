@@ -41,6 +41,9 @@ object PlayerConstants {
     // composables were authored too large for a 10-foot layout.
     const val TV_CHROME_SCALE = 0.7f
 
+    /** How many rows of a long TV menu stay in sight above the one in use as it opens. */
+    const val TV_MENU_ROWS_ABOVE_CURRENT = 3
+
     // The fake remote engine (tests, debug probe): how long its "TV" takes to load, how long each of its items
     // lasts, and the item id whose load it fails, as a receiver the account cannot play on. iOS:
     // PlayerConstants.fakeRemoteLoadMs, fakeRemoteItemSec and fakeRemoteFailId.

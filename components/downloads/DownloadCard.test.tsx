@@ -6,6 +6,7 @@ import {
 } from "@/constants/Downloads";
 import { addSpeedDataPoint } from "@/providers/Downloads/hooks/useDownloadSpeedCalculator";
 import type { JobStatus } from "@/providers/Downloads/types";
+import { englishText } from "@/test-utils/englishCatalogue";
 import { DownloadCard } from "./DownloadCard";
 
 jest.mock("@/providers/DownloadProvider", () => ({
@@ -88,12 +89,27 @@ describe("DownloadCard", () => {
     expect(screen.getByText("86%")).toBeTruthy();
   });
 
+  // The card wrote the server's own word, in English whatever the app's language.
+  it.each([
+    ["Movie", "common.movie", "Movie"],
+    ["Episode", "common.episode", "Episode"],
+    // No key of its own: every download of this list is a video.
+    ["MusicVideo", "common.video", "Video"],
+    [undefined, "common.video", "Video"],
+  ] as const)("names a download of type %s", async (Type, key, english) => {
+    const item = { Id: "item", Name: "Big Buck Bunny", Type };
+    await render(<DownloadCard process={job({ item })} />);
+
+    expect(screen.getByText(key)).toBeTruthy();
+    expect(englishText(key)).toBe(english);
+  });
+
   // It counted in 1024s, and guessed the size of a file the server had given.
   it.each([
     ["the original", {}, "/ 9 GB"],
     [
       "a lower quality",
-      { maxBitrate: { key: "4 Mb/s", value: 4_000_000 }, isTranscoding: true },
+      { maxBitrate: { key: "4 Mbps", value: 4_000_000 }, isTranscoding: true },
       "/ item_card.download.about_size",
     ],
   ])(

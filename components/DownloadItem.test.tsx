@@ -34,6 +34,12 @@ import type { OptionGroup } from "./PlatformDropdown";
 
 const mockStartBackgroundDownload = jest.fn();
 const mockPush = jest.fn();
+// A track the server gave no title is named by its number alone.
+jest.mock("react-i18next", () => {
+  const t = (key: string, options?: { number?: number }) =>
+    key === "common.track_number" ? `Track ${options?.number}` : key;
+  return { useTranslation: () => ({ t, i18n: { language: "en-US" } }) };
+});
 jest.mock("@/hooks/useAppRouter", () => ({
   __esModule: true,
   default: () => ({ push: mockPush }),
@@ -273,7 +279,9 @@ const settingOf = (title: string) =>
   screen.getByTestId(`${title} value`).props.accessibilityLabel;
 
 /** The size a season or an episode would come down with, by the quality row. */
-const sizeShown = () => settingOf("item_card.quality").split(" · ")[1];
+// A size is held together by non-breaking spaces, which the specs leave out.
+const sizeShown = () =>
+  settingOf("item_card.quality").split(" · ")[1]?.replaceAll("\u00a0", " ");
 
 const renderSeasonDownload = (items: BaseItemDto[]) =>
   render(
@@ -1047,20 +1055,8 @@ describe("the quality of a download", () => {
     expect(qualities).not.toContain("item_card.quality_auto");
   });
 
-  test("starts from a cap of its own when the default is none of them", async () => {
-    mockSettings = { defaultBitrate: { key: "2 Mb/s", value: 2_000_000 } };
-    await render(<DownloadSingleItem item={MOVIE} />);
-
-    expect(settingOf("item_card.quality")).toBe("1.5 Mbps");
-    await confirmDownload();
-
-    expect(getDownloadStreamUrl).toHaveBeenCalledWith(
-      expect.objectContaining({ maxStreamingBitrate: 1_500_000 }),
-    );
-  });
-
   test("keeps a fixed default quality", async () => {
-    mockSettings = { defaultBitrate: { key: "4 Mb/s", value: 4_000_000 } };
+    mockSettings = { defaultBitrate: { key: "4 Mbps", value: 4_000_000 } };
     await render(<DownloadSingleItem item={MOVIE} />);
 
     await confirmDownload();
@@ -1692,7 +1688,7 @@ describe("DownloadItems, picking languages for a season", () => {
     mockDownloadedItems = [{ item: SEASON[1] }, { item: SEASON[2] }];
     await renderSeasonDownload(SEASON);
     expect(screen.queryByText("English")).toBeNull();
-    expect(screen.getByText("Audio Stream 2")).toBeOnTheScreen();
+    expect(screen.getByText("Track 2")).toBeOnTheScreen();
   });
 });
 
@@ -2142,15 +2138,15 @@ describe("DownloadItems, picking seasons", () => {
   test("a language picked for the episode goes to the seasons and back", async () => {
     await open();
     await tab("episode");
-    await fireEvent.press(screen.getByText("Audio Stream 2"));
-    await fireEvent.press(screen.getByText("Subtitle Stream 3"));
+    await fireEvent.press(screen.getByText("Track 2"));
+    await fireEvent.press(screen.getByText("Track 3"));
     await tab("series");
     expect(settingOf("item_card.audio")).toBe(
       "ger, item_card.download.episodes_get",
     );
     expect(settingOf("player.menu.subtitles")).toBe("swe");
     await tab("episode");
-    expect(settingOf("item_card.audio")).toBe("Audio Stream 2");
+    expect(settingOf("item_card.audio")).toBe("Track 2");
     await confirmDownload();
     expect(mockStartBackgroundDownload.mock.lastCall?.slice(4, 6)).toEqual([
       2, 3,

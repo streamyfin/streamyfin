@@ -98,6 +98,8 @@ const Field = ({
 export interface TVTextRowProps extends TVRowPlacement {
   readonly look: RowLook;
   readonly value: string | undefined;
+  /** What is wrong with the value, said on the row. */
+  readonly problem?: string;
   readonly secret: boolean;
   readonly placeholder?: string;
   readonly keyboardType?: KeyboardTypeOptions;
@@ -111,6 +113,7 @@ export interface TVTextRowProps extends TVRowPlacement {
 export const TVTextRow = ({
   look,
   value,
+  problem,
   secret,
   placeholder,
   keyboardType,
@@ -143,6 +146,7 @@ export const TVTextRow = ({
           ? t("home.settings.tv.phone_keyboard_android")
           : t("home.settings.tv.phone_keyboard_apple"),
       )}
+      problem={problem}
       focusRef={rowRef}
       active={typing}
       value={value ? (secret ? MASK : value) : t("common.none")}

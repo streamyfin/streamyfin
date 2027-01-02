@@ -1,8 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
 import type React from "react";
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Keyboard, TouchableOpacity, View } from "react-native";
+import { TouchableOpacity, View } from "react-native";
 import { Button } from "@/components/Button";
 import {
   SheetScrollView,
@@ -10,6 +10,7 @@ import {
 } from "@/components/common/SheetContent";
 import { Text } from "@/components/common/Text";
 import { Colors } from "@/constants/Colors";
+import { KeyboardRoomContext, useKeyboardRoom } from "@/hooks/useKeyboardRoom";
 import {
   type CustomHeader,
   HEADER_PRESETS,
@@ -56,24 +57,8 @@ export function CustomHeaderSheet({
   const [headers, setHeaders] = useState<CustomHeader[]>(initialHeaders);
   const [showPresets, setShowPresets] = useState(false);
 
-  // The app draws edge to edge, so Android never resizes the window for the
-  // keyboard and `adjustResize` does nothing: the sheet keeps its height and
-  // the lower fields sit under the keyboard with nothing to scroll to. Padding
-  // the scroll content by the keyboard's height gives them somewhere to go.
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
-  useEffect(() => {
-    const shown = Keyboard.addListener("keyboardDidShow", (event) =>
-      setKeyboardHeight(event.endCoordinates.height),
-    );
-    const hidden = Keyboard.addListener("keyboardDidHide", () =>
-      setKeyboardHeight(0),
-    );
-
-    return () => {
-      shown.remove();
-      hidden.remove();
-    };
-  }, []);
+  // Without it, the lower fields sit under the keyboard with nothing to scroll to.
+  const { scrollRef, onScroll, room } = useKeyboardRoom();
 
   // Read on the way out, so the commit sees the last edit rather than the rows
   // captured when the effect was set up.
@@ -101,8 +86,11 @@ export function CustomHeaderSheet({
 
   return (
     <SheetScrollView
+      // The sheet types its ref on its own, and hands out React Native's scroll view.
+      ref={scrollRef as RefObject<never>}
+      onScroll={onScroll}
       contentContainerStyle={{
-        paddingBottom: padding.paddingBottom + keyboardHeight,
+        paddingBottom: padding.paddingBottom + room.keyboardHeight,
         gap: 12,
       }}
     >
@@ -151,12 +139,14 @@ export function CustomHeaderSheet({
             {t("custom_headers.description")}
           </Text>
 
-          <CustomHeaderList
-            headers={headers}
-            onChange={update}
-            onCommit={update}
-            onAddPreset={() => setShowPresets(true)}
-          />
+          <KeyboardRoomContext.Provider value={room}>
+            <CustomHeaderList
+              headers={headers}
+              onChange={update}
+              onCommit={update}
+              onAddPreset={() => setShowPresets(true)}
+            />
+          </KeyboardRoomContext.Provider>
 
           <Text className='text-xs text-foreground-muted'>
             {t("custom_headers.security_note")}

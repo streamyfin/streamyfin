@@ -121,6 +121,10 @@ public class MpvPlayerModule: Module {
       Prop("backgroundPlayback") { (view: MpvPlayerView, enabled: Bool?) in
         view.setBackgroundPlayback(enabled ?? false)
       }
+      // Apple TV only, does nothing on a phone.
+      Prop("takesMenuPress") { (view: MpvPlayerView, takes: Bool?) in
+        view.setTakesMenuPress(takes ?? false)
+      }
       // Android only. On iOS the presented player sets its own skip times, and
       // only the JS player, which is going away, passes these.
       Prop("sessionSkipSeconds") { (_: MpvPlayerView, _: [String: Any]?) in }
@@ -318,7 +322,7 @@ public class MpvPlayerModule: Module {
       }
 
       // Defines events that the view can send to JavaScript
-      Events("onLoad", "onPlaybackStateChange", "onProgress", "onError", "onTracksReady", "onPictureInPictureChange", "onPlaybackEnd")
+      Events("onLoad", "onPlaybackStateChange", "onProgress", "onError", "onTracksReady", "onPictureInPictureChange", "onPlaybackEnd", "onMenuPress")
     }
   }
 }

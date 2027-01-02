@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
 import {
+  optionLabel,
   type SortByOption,
   type SortOption,
   SortOrderOption,
@@ -38,8 +39,7 @@ export const SortButton: React.FC<Props> = ({
   const { showModal, hideModal } = useGlobalModal();
   const chipId = useId();
 
-  const name =
-    options.find(({ key }) => key === sort.sortBy)?.value ?? sort.sortBy;
+  const name = optionLabel(options, sort.sortBy, t) || sort.sortBy;
   const arrow = sortArrow(sort, isPlaylist);
   const direction = t(
     sort.sortOrder === SortOrderOption.Descending
@@ -121,9 +121,7 @@ const SortSheet: React.FC<
           icon: `arrow-${arrow}`,
         }
       }
-      renderItemLabel={(key) =>
-        options.find((option) => option.key === key)?.value ?? key
-      }
+      renderItemLabel={(key) => optionLabel(options, key, t) || key}
       onClose={onClose}
     />
   );

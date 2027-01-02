@@ -2,6 +2,7 @@ import type {
   BaseItemDto,
   MediaSourceInfo,
 } from "@jellyfin/sdk/lib/generated-client";
+import type { TFunction } from "i18next";
 import {
   type FC,
   memo,
@@ -27,10 +28,10 @@ import { getStreamFrameRate } from "@/utils/jellyfin/media/getStreamFrameRate";
 import {
   formatBitrate,
   formatCodec,
-  formatTranscodeReason,
   getPlayMethodLabel,
   type PlayMethod,
 } from "@/utils/jellyfin/media/technicalInfoFormat";
+import { transcodeReasonLabel } from "@/utils/jellyfin/transcodeReasonLabel";
 import { HEADER_LAYOUT } from "./constants";
 
 interface TechnicalInfoOverlayProps {
@@ -74,12 +75,12 @@ const getSourceBitrate = (
   );
 };
 
-const formatAudioChannels = (channels: number): string => {
+const formatAudioChannels = (channels: number, t: TFunction): string => {
   switch (channels) {
     case 1:
-      return "Mono";
+      return t("player.technical_info.mono");
     case 2:
-      return "Stereo";
+      return t("player.technical_info.stereo");
     case 6:
       return "5.1";
     case 8:
@@ -263,12 +264,14 @@ export const TechnicalInfoOverlay: FC<TechnicalInfoOverlayProps> = memo(
             <Text
               style={[textStyle, { color: getPlayMethodColor(playMethod) }]}
             >
-              {getPlayMethodLabel(playMethod)}
+              {getPlayMethodLabel(playMethod, t)}
             </Text>
           )}
           {transcodeReasons && transcodeReasons.length > 0 && (
             <Text style={[textStyle, reasonStyle]}>
-              {transcodeReasons.map(formatTranscodeReason).join(", ")}
+              {transcodeReasons
+                .map((reason) => transcodeReasonLabel(t, reason))
+                .join(", ")}
             </Text>
           )}
           {autoQuality && <Text style={textStyle}>{autoQuality}</Text>}
@@ -322,7 +325,7 @@ export const TechnicalInfoOverlay: FC<TechnicalInfoOverlayProps> = memo(
                 const audioChannels =
                   info.audioChannels ?? streamInfo?.audioChannels;
                 return audioChannels
-                  ? ` ${formatAudioChannels(audioChannels)}`
+                  ? ` ${formatAudioChannels(audioChannels, t)}`
                   : "";
               })()}
               {info.audioSampleRate
@@ -354,14 +357,19 @@ export const TechnicalInfoOverlay: FC<TechnicalInfoOverlayProps> = memo(
           ) : null}
           {(info?.colorSpace || info?.colorRange || info?.colorTransfer) && (
             <Text style={textStyle}>
-              Color:{" "}
-              {[info.colorSpace, info.colorRange, info.colorTransfer]
-                .filter(Boolean)
-                .join(" / ")}
+              {t("player.technical_info.color", {
+                value: [info.colorSpace, info.colorRange, info.colorTransfer]
+                  .filter(Boolean)
+                  .join(" / "),
+              })}
             </Text>
           )}
           {info?.videoCodecs && (
-            <Text style={textStyle}>Codec tag: {info.videoCodecs}</Text>
+            <Text style={textStyle}>
+              {t("player.technical_info.codec_tag", {
+                value: info.videoCodecs,
+              })}
+            </Text>
           )}
           {info?.cacheSeconds !== undefined && (
             <Text style={textStyle}>
@@ -384,14 +392,23 @@ export const TechnicalInfoOverlay: FC<TechnicalInfoOverlayProps> = memo(
           )}
           {info?.decoderName && (
             <Text style={textStyle}>
-              Decoder: {info.decoderName}
-              {info.decoderType ? ` (${info.decoderType})` : ""}
+              {t("player.technical_info.decoder", {
+                value: info.decoderType
+                  ? `${info.decoderName} (${info.decoderType})`
+                  : info.decoderName,
+              })}
             </Text>
           )}
           {info?.estimatedVfFps !== undefined && (
             <Text style={textStyle}>
-              Output FPS: {info.estimatedVfFps.toFixed(2)}
-              {info?.fps ? ` (container ${formatFps(info.fps)})` : ""}
+              {info.fps
+                ? t("player.technical_info.output_fps_container", {
+                    fps: info.estimatedVfFps.toFixed(2),
+                    containerFps: formatFps(info.fps),
+                  })
+                : t("player.technical_info.output_fps", {
+                    fps: info.estimatedVfFps.toFixed(2),
+                  })}
             </Text>
           )}
           {info?.droppedFrames !== undefined && info.droppedFrames > 0 && (

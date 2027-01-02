@@ -41,11 +41,12 @@ export const AudioTrackSelector: React.FC<Props> = ({
   const labelFor = useCallback(
     (audio: MediaStream, position: number) =>
       tagOriginalAudioTrack(
-        audioDisplayTitle(audio) || `Audio Stream ${position + 1}`,
+        audioDisplayTitle(audio) ||
+          t("common.track_number", { number: position + 1 }),
         audio,
         originalLabel,
       ),
-    [originalLabel],
+    [originalLabel, t],
   );
 
   const selectedName =

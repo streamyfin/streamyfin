@@ -22,6 +22,7 @@ import {
 } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
+import { useTVSheetEndsWithOpener } from "@/hooks/useTVSheetEndsWithOpener";
 import { useTVSheetEndsWithSession } from "@/hooks/useTVSheetEndsWithSession";
 import {
   type TVOptionItem,
@@ -155,6 +156,7 @@ export default function TVOptionModal() {
     return true;
   }, [handleClose]);
 
+  useTVSheetEndsWithOpener();
   useTVSheetEndsWithSession(modalState?.over);
 
   // If no modal state, just go back (shouldn't happen in normal usage)

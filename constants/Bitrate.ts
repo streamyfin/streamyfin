@@ -26,6 +26,15 @@ export const MAX_BITRATE_VALUE = "max";
 export const NATIVE_MAX_QUALITY_INDEX = -1;
 export const NATIVE_AUTO_QUALITY_INDEX = -2;
 
+/**
+ * How a player's quality menu follows the file, as jellyfin-web's does: caps
+ * well over the video's bitrate are left out. A video in one of these codecs, up
+ * to this bitrate, counts for more, as a transcode of it to H.264 needs more.
+ */
+export const EFFICIENT_VIDEO_CODECS: readonly string[] = ["hevc", "av1", "vp9"];
+export const EFFICIENT_VIDEO_MAX_BITRATE = 20_000_000;
+export const EFFICIENT_VIDEO_FACTOR = 1.5;
+
 /** The server's speed test: it answers with as many bytes as it is asked. */
 export const BITRATE_TEST_PATH = "/Playback/BitrateTest";
 
@@ -149,6 +158,19 @@ export const ADAPTIVE_CACHE_TARGET_SECONDS = 10;
 export const ADAPTIVE_MIN_STEP = 0.9;
 export const ADAPTIVE_STEP_DOWN_FACTOR = 0.75;
 export const ADAPTIVE_MIN_BITRATE = 250_000;
+/**
+ * The caps a step down without a reading takes, highest first. Not the ones the
+ * pickers offer (`BITRATES`): theirs lie close together, and each step stops the
+ * picture for a new stream. A start is lowered once, so that step has to be deep.
+ */
+export const ADAPTIVE_BLIND_CAPS = [
+  8_000_000,
+  4_000_000,
+  2_000_000,
+  1_000_000,
+  500_000,
+  ADAPTIVE_MIN_BITRATE,
+] as const;
 
 /**
  * A stream under the bitrate Auto started at is measured again once it played

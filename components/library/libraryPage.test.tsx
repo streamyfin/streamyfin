@@ -1232,7 +1232,9 @@ test("offers no sort order on a playlist that keeps its own order", async () => 
   stubReactNative({ OS: "ios", isTV: false });
   await renderLibrary(LIBRARY_ID, [], undefined, { Type: "Playlist" });
   const chip = await sortChip();
-  expect(chip).toHaveAccessibleName("library.filters.sort_by, Default");
+  expect(chip).toHaveAccessibleName(
+    "library.filters.sort_by, library.sort_options.default",
+  );
   expect(chip).not.toBeSelected();
 });
 
@@ -1241,15 +1243,20 @@ test.each([
     "a sort in its link",
     { sortBy: "DateCreated" },
     undefined,
-    "Date Added, library.filters.asc",
+    "search.library_sort.DateCreated, library.filters.asc",
   ],
   // Not one of ours, so the page does not take it.
-  ["another word in its link", { sortBy: "not-a-sort" }, undefined, "Default"],
+  [
+    "another word in its link",
+    { sortBy: "not-a-sort" },
+    undefined,
+    "library.sort_options.default",
+  ],
   [
     "a saved sort",
     undefined,
     SortByOption.SortName,
-    "Name, library.filters.asc",
+    "search.library_sort.Name, library.filters.asc",
   ],
 ])("opens a playlist with %s", async (_, params, savedSort, name) => {
   stubReactNative({ OS: "ios", isTV: false });
@@ -1272,7 +1279,7 @@ test("saves both halves of a sort that is picked on the phone", async () => {
   await renderLibrary(LIBRARY_ID, shows(2));
   await screen.findByText("Show 1");
   expect(await sortChip()).toHaveAccessibleName(
-    "library.filters.sort_by, Name, library.filters.asc",
+    "library.filters.sort_by, search.library_sort.Name, library.filters.asc",
   );
   expect(await sortChip()).not.toBeSelected();
 
@@ -1286,7 +1293,7 @@ test("saves both halves of a sort that is picked on the phone", async () => {
   );
 
   expect(await sortChip()).toHaveAccessibleName(
-    "library.filters.sort_by, Runtime, library.filters.desc",
+    "library.filters.sort_by, library.sort_options.runtime, library.filters.desc",
   );
   expect(await sortChip()).toBeSelected();
   expect(savedInLibraryTab("sortByPreference")).toBe(SortByOption.Runtime);
@@ -1316,7 +1323,7 @@ test("saves the sort of the last press when the same one is pressed twice", asyn
   }
 
   expect(await sortChip()).toHaveAccessibleName(
-    "library.filters.sort_by, Name, library.filters.asc",
+    "library.filters.sort_by, search.library_sort.Name, library.filters.asc",
   );
   expect(savedInLibraryTab("sortOrderPreference")).toBe("Ascending");
 });
@@ -1839,7 +1846,7 @@ test("drops the order with a sort the library does not offer, until one is picke
   const selected = groups.flatMap((group) =>
     group.options.filter((option) => option.selected).map((o) => o.label),
   );
-  expect(selected).toEqual(["Name", "Ascending"]);
+  expect(selected).toEqual(["search.library_sort.Name", "library.filters.asc"]);
 
   await act(async () => groups[1].onSelect("Descending"));
   await screen.findByText("Show 1");
@@ -1893,9 +1900,13 @@ test("sorts an opened playlist by what its videos have", async () => {
     group.options.map((option) => option.label),
   );
   expect(labels).toEqual(
-    expect.arrayContaining(["Community Rating", "Date Played", "Runtime"]),
+    expect.arrayContaining([
+      "library.sort_options.community_rating",
+      "library.sort_options.date_played",
+      "library.sort_options.runtime",
+    ]),
   );
-  expect(labels).not.toContain("Date Playlist Updated");
+  expect(labels).not.toContain("library.sort_options.date_playlist_updated");
 });
 
 // A Recently added row's "See all" opens the library with a sort of its own,

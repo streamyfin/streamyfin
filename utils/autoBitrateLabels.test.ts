@@ -15,7 +15,7 @@ const tWith = ((key: string, values?: Record<string, string>) =>
 describe("the last measure", () => {
   test("is the bitrate Auto streams at", () => {
     expect(lastMeasureLabel(tWith, { bitrate: 48_500_000 }, "en")).toBe(
-      "48.5 Mb/s",
+      "48.5 Mbps",
     );
   });
 
@@ -28,7 +28,7 @@ describe("the last measure", () => {
         "en",
       ),
     ).toBe(
-      'home.settings.quality.last_measure_kept {"bitrate":"48.5 Mb/s","cause":"the server answered 503"}',
+      'home.settings.quality.last_measure_kept {"bitrate":"48.5 Mbps","cause":"the server answered 503"}',
     );
   });
 
@@ -64,22 +64,22 @@ describe("the Auto settings' labels", () => {
     );
   });
 
-  test("name a floor in Mb/s, as the qualities are, and none by its word", () => {
-    expect(autoBitrateFloorLabel(t, 140_000_000)).toBe("140 Mb/s");
+  test("name a floor in Mbps, as the qualities are, and none by its word", () => {
+    expect(autoBitrateFloorLabel(t, 140_000_000)).toBe("140 Mbps");
     expect(autoBitrateFloorLabel(t, 0)).toBe(
       "home.settings.quality.in_network_min_none",
     );
   });
 
-  test("give a measured bitrate in Mb/s, to a tenth", () => {
-    expect(megabitsLabel(36_420_000, "en")).toBe("36.4 Mb/s");
-    expect(megabitsLabel(140_000_000, "en")).toBe("140 Mb/s");
+  test("give a measured bitrate in Mbps, to a tenth", () => {
+    expect(megabitsLabel(36_420_000, "en")).toBe("36.4 Mbps");
+    expect(megabitsLabel(140_000_000, "en")).toBe("140 Mbps");
   });
 });
 
 describe("Auto in the technical info", () => {
-  // Kept in one piece: a 360 dp phone cut it as "3.5 Mb/" then "s".
-  const FOUR = "4\u00A0Mb/\u2060s";
+  // Kept in one piece on a narrow panel.
+  const FOUR = "4\u00A0Mbps";
   const UP_TO = `player.technical_info.auto_up_to {"bitrate":"${FOUR}"}`;
   const label = (
     reasons: string | null,

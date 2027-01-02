@@ -31,11 +31,12 @@ import {
   useRemoteSubtitles,
 } from "@/hooks/useRemoteSubtitles";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
+import { useTVSheetEndsWithOpener } from "@/hooks/useTVSheetEndsWithOpener";
 import { useSettings } from "@/utils/atoms/settings";
 import { tvSubtitleModalAtom } from "@/utils/atoms/tvSubtitleModal";
 import { deferToMicrotask } from "@/utils/deferToMicrotask";
 import { subtitleSearchErrorMessage } from "@/utils/jellyfin/subtitleSearchAccess";
-import { COMMON_SUBTITLE_LANGUAGES } from "@/utils/opensubtitles/api";
+import { commonSubtitleLanguages } from "@/utils/opensubtitles/api";
 import { scaleSize } from "@/utils/scaleSize";
 import { store } from "@/utils/store";
 import { createSubmission } from "@/utils/submission";
@@ -372,7 +373,7 @@ const SubtitleResultCard = React.forwardRef<
               ]}
             >
               <Text style={[styles.flagText, { fontSize: scaleSize(10) }]}>
-                AI
+                {t("player.ai_translated")}
               </Text>
             </View>
           )}
@@ -668,6 +669,8 @@ export default function TVSubtitleModal() {
     return true;
   }, [handleClose]);
 
+  useTVSheetEndsWithOpener();
+
   const handleLanguageSelect = useCallback(
     (code: string) => {
       setSelectedLanguage(code);
@@ -782,8 +785,8 @@ export default function TVSubtitleModal() {
   );
 
   const displayLanguages = useMemo(
-    () => COMMON_SUBTITLE_LANGUAGES.slice(0, 16),
-    [],
+    () => commonSubtitleLanguages(t).slice(0, 16),
+    [t],
   );
 
   const trackOptions = useMemo(() => {

@@ -24,6 +24,7 @@ import type { Settings } from "@/utils/atoms/settings";
 import { tvConfirmAtom } from "@/utils/atoms/tvConfirm";
 import { tvOptionModalAtom } from "@/utils/atoms/tvOptionModal";
 import {
+  bumpCustomHeadersVersion,
   type CustomHeader,
   getIntegrationHeaderConfig,
   HEADER_PRESETS,
@@ -287,18 +288,12 @@ describe("playback", () => {
     ]);
   });
 
-  it("keeps what plays next closed with the classic player, and says why", async () => {
+  // The classic player, the default on Android TV, reads both.
+  it("lets what plays next be changed with the classic player", async () => {
     await open();
-    for (const key of ["autoPlayNextEpisode", "stillWatchingPreset"] as const) {
-      await focus(key);
-      expect(
-        panel().getByText(
-          en.home.settings.disabled_reasons.needs_native_player,
-        ),
-      ).toBeOnTheScreen();
-      await press(key);
-    }
-    expect(stored()).toEqual({});
+    await press("autoPlayNextEpisode");
+
+    expect(stored().autoPlayNextEpisode).toBe(false);
   });
 
   it("shows SyncPlay on a server that has it", async () => {
@@ -332,7 +327,7 @@ describe("quality", () => {
       "measure-now",
     ]);
     expect(row("defaultBitrate").getByText("Auto")).toBeOnTheScreen();
-    expect(row("last-measure").getByText("42.3 Mb/s")).toBeOnTheScreen();
+    expect(row("last-measure").getByText("42.3 Mbps")).toBeOnTheScreen();
     expect(preferred()).toEqual(["setting-defaultBitrate"]);
   });
 
@@ -690,7 +685,11 @@ describe("network", () => {
     await type("jellyfin-header-0-value", "s3cret");
 
     expect(mockSaveHeaders).toHaveBeenLastCalledWith(SERVER, [
-      { key: "X-Auth", value: "s3cret", enabled: true },
+      expect.objectContaining({
+        key: "X-Auth",
+        value: "s3cret",
+        enabled: true,
+      }),
     ]);
     expect(screen.queryByText("s3cret")).toBeNull();
     expect(
@@ -698,6 +697,59 @@ describe("network", () => {
         screen.getByTestId("setting-row-jellyfin-header-0-value"),
       ).getByText("••••••••"),
     ).toBeOnTheScreen();
+  });
+
+  // The row grows under its own focus: it must stay the same view, and no other
+  // may be asked to take the focus.
+  it("says on the row which character cannot be sent, and keeps the focus there", async () => {
+    mockServerHeaders = [{ key: "X-Auth", value: "abc", enabled: true }];
+    const says = en.custom_headers.refused_character.replace(
+      "{{character}}",
+      "é",
+    );
+    await open();
+    const VALUE = "setting-row-jellyfin-header-0-value";
+    const before = screen.getByTestId(VALUE);
+    expect(within(before).queryByText(says)).toBeNull();
+    mockRequestTVFocus.mockClear();
+
+    await type("jellyfin-header-0-value", "clé");
+
+    expect(screen.getByTestId(VALUE)).toBe(before);
+    expect(within(before).getByText(says)).toBeOnTheScreen();
+    // In what is read first: hints can be turned off.
+    const { accessibilityLabel, accessibilityHint } = control(
+      "jellyfin-header-0-value" as LayoutRow,
+    ).props;
+    expect(accessibilityLabel).toContain(says);
+    expect(accessibilityHint ?? "").not.toContain(says);
+    expect(mockRequestTVFocus).toHaveBeenCalledTimes(1);
+    expect(mockRequestTVFocus.mock.lastCall?.[0].props.testID).toBe(
+      "setting-jellyfin-header-0-value",
+    );
+
+    await type("jellyfin-header-0-value", "cle");
+    expect(within(screen.getByTestId(VALUE)).queryByText(says)).toBeNull();
+  });
+
+  it("points at a header saved before the rule, in its name as in its value", async () => {
+    mockServerHeaders = [{ key: "X-Clé", value: "10 €", enabled: true }];
+    await open();
+    for (const [part, character] of [
+      ["name", "é"],
+      ["value", "€"],
+    ]) {
+      expect(
+        within(
+          screen.getByTestId(`setting-row-jellyfin-header-0-${part}`),
+        ).getByText(
+          en.custom_headers.refused_character.replace(
+            "{{character}}",
+            character,
+          ),
+        ),
+      ).toBeOnTheScreen();
+    }
   });
 
   it("turns a header off, removes one, and clears them all", async () => {
@@ -757,7 +809,7 @@ describe("network", () => {
     await pick(preset.label);
     expect(mockSaveHeaders).toHaveBeenLastCalledWith(
       SERVER,
-      presetRows(preset),
+      presetRows(preset).map((row) => expect.objectContaining(row)),
     );
   });
 });
@@ -906,6 +958,13 @@ describe("integrations", () => {
     );
   });
 
+  const jellyfinHeader = (key: string, value: string): CustomHeader => ({
+    key,
+    value,
+    enabled: true,
+  });
+  const notSent = (name: string) =>
+    en.custom_headers.not_sent.replace("{{name}}", name);
   describe.each(["seerr", "streamystats", "marlin"] as const)(
     "the headers of %s",
     (integration) => {
@@ -929,6 +988,47 @@ describe("integrations", () => {
         expect(
           screen.queryByTestId(`setting-${integration}-add-header`),
         ).toBeNull();
+      });
+
+      it.each<[string, CustomHeader[], string[]]>([
+        [
+          "names the Jellyfin header that is not sent",
+          [jellyfinHeader("X-Probe", "clé")],
+          [notSent("X-Probe")],
+        ],
+        [
+          "names each one that is not sent, next to one that is",
+          [
+            jellyfinHeader("X-Probe", "clé"),
+            jellyfinHeader("X-Plain", "abc"),
+            jellyfinHeader("X-Two", "é"),
+          ],
+          [notSent("X-Probe"), notSent("X-Two")],
+        ],
+        [
+          "says there is none to reuse",
+          [],
+          [en.custom_headers.no_jellyfin_headers],
+        ],
+        ["says nothing more", [jellyfinHeader("X-Plain", "abc")], []],
+      ])("%s", async (_what, headers, notices) => {
+        mockServerHeaders = headers;
+        storage.set("serverUrl", "https://jellyfin.example.com");
+        bumpCustomHeadersVersion();
+        await open();
+        const before = rows();
+        await focus(id);
+        await press(id);
+        await pick("Jellyfin");
+
+        // In the panel: no row is added, so the focus keeps its way.
+        expect(rows()).toEqual(before);
+        const said = [
+          en.custom_headers.no_jellyfin_headers,
+          ...headers.map(({ key }) => notSent(key)),
+        ].filter((text) => panel().queryByText(text, { exact: false }));
+        expect(said).toEqual(notices);
+        expect(screen.queryByText(/clé/)).toBeNull();
       });
 
       it("are typed in rows once its own, and kept when the source changes", async () => {

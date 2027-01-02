@@ -62,12 +62,15 @@ export const MediaSourceButton: React.FC<Props> = ({
   // pick too, though it can look the same as a default.
   const picks = useRef<{ itemId?: string; tracks: TrackPicks }>({ tracks: {} });
 
-  const getMediaSourceDisplayName = useCallback((source: MediaSourceInfo) => {
-    const videoStream = source.MediaStreams?.find((x) => x.Type === "Video");
-    if (source.Name) return source.Name;
-    if (videoStream?.DisplayTitle) return videoStream.DisplayTitle;
-    return `Source ${source.Id}`;
-  }, []);
+  const getMediaSourceDisplayName = useCallback(
+    (source: MediaSourceInfo) => {
+      const videoStream = source.MediaStreams?.find((x) => x.Type === "Video");
+      if (source.Name) return source.Name;
+      if (videoStream?.DisplayTitle) return videoStream.DisplayTitle;
+      return t("item_card.source_name", { name: source.Id });
+    },
+    [t],
+  );
 
   const trackLabel = useCallback(
     (s: MediaStream) => s.DisplayTitle || `${t("common.track")} ${s.Index}`,
@@ -112,16 +115,18 @@ export const MediaSourceButton: React.FC<Props> = ({
     // Bitrate group
     groups.push({
       title: t("item_card.quality"),
-      options: bitrateOptions(t, selectedOptions.bitrate).map(
-        ({ label, value: bitrate, selected }) => ({
-          type: "radio" as const,
-          label,
-          value: bitrate,
-          selected,
-          onPress: () =>
-            setSelectedOptions((prev) => prev && { ...prev, bitrate }),
-        }),
-      ),
+      options: bitrateOptions(
+        t,
+        selectedOptions.bitrate,
+        selectedOptions.mediaSource,
+      ).map(({ label, value: bitrate, selected }) => ({
+        type: "radio" as const,
+        label,
+        value: bitrate,
+        selected,
+        onPress: () =>
+          setSelectedOptions((prev) => prev && { ...prev, bitrate }),
+      })),
     });
 
     // Media Source group (only if multiple sources)

@@ -1,4 +1,7 @@
-import { render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { Text as MockText } from "react-native";
+import type { CustomHeader } from "@/utils/customHeaders";
+import type { TVCustomHeaderEditorProps } from "../tv/settings/TVCustomHeaderEditor";
 import { TVAddServerForm } from "./TVAddServerForm";
 import type { TVInput } from "./TVInput";
 
@@ -11,9 +14,17 @@ jest.mock("@/hooks/useTVBackPress", () => ({
     mockPressBack = handler;
   },
 }));
-jest.mock("@/components/Button", () => ({ Button: () => null }));
+jest.mock("@/components/Button", () => ({
+  Button: (props: React.ComponentProps<typeof MockText>) => (
+    <MockText {...props} />
+  ),
+}));
+let mockTypeHeaders: (headers: CustomHeader[]) => void = () => {};
 jest.mock("@/components/tv/settings", () => ({
-  TVCustomHeaderEditor: () => null,
+  TVCustomHeaderEditor: ({ onHeadersChange }: TVCustomHeaderEditorProps) => {
+    mockTypeHeaders = onHeadersChange;
+    return null;
+  },
 }));
 const mockInput = jest.fn(
   (_props: React.ComponentProps<typeof TVInput>) => null,
@@ -51,4 +62,24 @@ test("goes back while a check runs", async () => {
 
   expect(mockPressBack()).toBe(true);
   expect(onBack).toHaveBeenCalledTimes(1);
+});
+
+// Left out here, nothing would say why the gateway refuses the app.
+test("connects with a header that cannot be sent, for the check to name it", async () => {
+  const onConnect = jest.fn(async () => {});
+  await render(
+    <TVAddServerForm
+      initialServerURL='media.example.com'
+      onConnect={onConnect}
+      onBack={() => {}}
+    />,
+  );
+  await fireEvent.press(screen.getByText(/custom_headers\.advanced_title/));
+  const accent = { key: "X-Gateway", value: "clé", enabled: true };
+  await act(async () =>
+    mockTypeHeaders([accent, { key: "", value: "", enabled: true }]),
+  );
+  await fireEvent.press(screen.getByText("server.connect_button"));
+
+  expect(onConnect).toHaveBeenCalledWith("media.example.com", [accent]);
 });

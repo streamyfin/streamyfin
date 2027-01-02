@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { TextInput } from "react-native";
 import type { TestInstance } from "test-renderer";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { markExpectedError } from "@/utils/errors";
 import { TVPasswordEntryModal } from "./TVPasswordEntryModal";
 
 jest.mock("@/constants/TVTypography", () => ({
@@ -72,6 +73,36 @@ test("renders the password input and submit button before the focus timer fires"
   expect(
     preferredFocusOf(screen.getByPlaceholderText("login.password_placeholder")),
   ).toBe(true);
+});
+
+// A gateway that wants a header the app cannot send refuses the password too.
+test.each([
+  [
+    "what the sign-in says went wrong",
+    markExpectedError(new Error("the header X-Gateway was not sent")),
+    "the header X-Gateway was not sent",
+  ],
+  [
+    "a wrong password for any other failure",
+    new Error("Request failed with status code 401"),
+    "password.invalid_password",
+  ],
+])("shows %s", async (_case, failure, shown) => {
+  await render(
+    <TVPasswordEntryModal
+      visible
+      onClose={() => {}}
+      onSubmit={() => Promise.reject(failure)}
+      username='someone'
+    />,
+  );
+  await fireEvent.changeText(
+    screen.getByPlaceholderText("login.password_placeholder"),
+    "secret",
+  );
+  await fireEvent.press(screen.getByText("login.login_button"));
+
+  expect(screen.getByText(shown)).toBeTruthy();
 });
 
 // tvOS puts a full-screen keyboard over the sheet, and gives the focus back to

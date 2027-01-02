@@ -9,6 +9,7 @@ import android.content.IntentFilter
 import android.graphics.drawable.Icon
 import android.os.Build
 import androidx.annotation.RequiresApi
+import expo.modules.mpvplayer.playback.PlaybackLabels
 
 object PiPActions {
     const val ACTION_PIP_PLAY_PAUSE = "expo.modules.mpvplayer.PIP_PLAY_PAUSE"
@@ -24,7 +25,7 @@ object PiPActions {
     fun buildActions(context: Context, isPlaying: Boolean, canSeek: Boolean): List<RemoteAction> {
         val actions = mutableListOf<RemoteAction>()
 
-        // 1. Skip Backward (-15s)
+        // 1. Skip Backward
         if (canSeek) {
             val skipBackIntent = Intent(ACTION_PIP_SKIP_BACKWARD).setPackage(context.packageName)
             val skipBackPending = PendingIntent.getBroadcast(
@@ -34,7 +35,7 @@ object PiPActions {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val backIcon = Icon.createWithResource(context, android.R.drawable.ic_media_rew)
-            actions.add(RemoteAction(backIcon, "Seek -15s", "Seek -15s", skipBackPending))
+            actions.add(RemoteAction(backIcon, PlaybackLabels.skipBack, PlaybackLabels.skipBack, skipBackPending))
         }
 
         // 2. Play / Pause
@@ -50,9 +51,10 @@ object PiPActions {
         } else {
             Icon.createWithResource(context, android.R.drawable.ic_media_play)
         }
-        actions.add(RemoteAction(playPauseIcon, if (isPlaying) "Pause" else "Play", if (isPlaying) "Pause" else "Play", playPausePending))
+        val playPauseLabel = if (isPlaying) PlaybackLabels.pause else PlaybackLabels.play
+        actions.add(RemoteAction(playPauseIcon, playPauseLabel, playPauseLabel, playPausePending))
 
-        // 3. Skip Forward (+15s)
+        // 3. Skip Forward
         if (canSeek) {
             val skipFwdIntent = Intent(ACTION_PIP_SKIP_FORWARD).setPackage(context.packageName)
             val skipFwdPending = PendingIntent.getBroadcast(
@@ -62,7 +64,7 @@ object PiPActions {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val fwdIcon = Icon.createWithResource(context, android.R.drawable.ic_media_ff)
-            actions.add(RemoteAction(fwdIcon, "Seek +15s", "Seek +15s", skipFwdPending))
+            actions.add(RemoteAction(fwdIcon, PlaybackLabels.skipForward, PlaybackLabels.skipForward, skipFwdPending))
         }
 
         return actions

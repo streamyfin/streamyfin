@@ -16,10 +16,10 @@ jest.mock("@/providers/GlobalModalProvider", () => ({
 }));
 
 const OPTIONS: SortOption[] = [
-  { key: SortByOption.Default, value: "Default" },
-  { key: SortByOption.SortName, value: "Name" },
-  { key: SortByOption.DateCreated, value: "Date Added" },
-  { key: SortByOption.Random, value: "Random" },
+  { key: SortByOption.Default, labelKey: "Default" },
+  { key: SortByOption.SortName, labelKey: "Name" },
+  { key: SortByOption.DateCreated, labelKey: "Date Added" },
+  { key: SortByOption.Random, labelKey: "Random" },
 ];
 
 /** A page that opens on a sort, with the list of sorts open under its chip. */

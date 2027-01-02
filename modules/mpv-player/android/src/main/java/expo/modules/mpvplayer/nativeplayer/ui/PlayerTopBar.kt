@@ -215,7 +215,7 @@ fun PlayerTopBar(
             ) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
-                    contentDescription = "More",
+                    contentDescription = viewModel.strings.get("more", "More"),
                     tint = Color.White
                 )
             }

@@ -41,6 +41,7 @@ jest.mock("@/utils/version", () => ({}));
 import { scrubDeep } from "@/utils/sentry";
 import {
   checkJellyfinServer,
+  HeaderNotSentError,
   HttpNotTriedError,
   RedirectedElsewhereError,
   ServerTooOldError,
@@ -887,5 +888,113 @@ describe("checkJellyfinServer: an address is logged without its credentials", ()
 
     expect(found?.url).toBe("https://user:SECRET@jf.example.org");
     expect(JSON.stringify(loggedMessages)).not.toContain("SECRET");
+  });
+});
+
+// Saved by a build that took any character. It goes on no request, so the
+// gateway refuses the app: the sign-in has to say which header to correct.
+describe("checkJellyfinServer: a saved header that cannot be sent", () => {
+  const URL_TYPED = "https://jf.example.org";
+  beforeEach(() => {
+    mockSavedHeaders.set(URL_TYPED, [header("X-Gateway", "clé")]);
+  });
+  afterEach(() => mockSavedHeaders.delete(URL_TYPED));
+
+  test("is named when the server cannot be used without it", async () => {
+    routes({ https: async () => statusResponse(403) });
+
+    const failure = await checkJellyfinServer(URL_TYPED).catch((e) => e);
+
+    expect(failure).toBeInstanceOf(HeaderNotSentError);
+    expect(failure.header).toBe("X-Gateway");
+    expect(JSON.stringify(loggedMessages)).not.toContain("clé");
+  });
+
+  // A gateway sends a request without its header to its own sign-in page: that
+  // address is not the server's, and entering it would lead nowhere.
+  test.each([
+    ["with a scheme", URL_TYPED, URL_TYPED],
+    ["without a scheme", "jf.example.org", URL_TYPED],
+    ["under /emby", `${URL_TYPED}/emby`, `${URL_TYPED}/emby`],
+  ])("is named before where a redirect led, %s", async (_, input, savedFor) => {
+    mockSavedHeaders.clear();
+    mockSavedHeaders.set(savedFor, [header("X-Gateway", "clé")]);
+    routes({
+      https: async () => ({
+        ...statusResponse(403),
+        url: "https://login.example.com/",
+      }),
+    });
+
+    const failure = await checkJellyfinServer(input).catch((e) => e);
+
+    expect(failure).toBeInstanceOf(HeaderNotSentError);
+    expect(failure.header).toBe("X-Gateway");
+  });
+
+  test("leaves the redirect to be named once every header can be sent", async () => {
+    mockSavedHeaders.set(URL_TYPED, [header("X-Gateway", "cle")]);
+    routes({
+      https: async () => ({
+        ...statusResponse(403),
+        url: "https://login.example.com/",
+      }),
+    });
+
+    const failure = await checkJellyfinServer(URL_TYPED).catch((e) => e);
+
+    expect(failure).toBeInstanceOf(RedirectedElsewhereError);
+    expect(failure.address).toBe("https://login.example.com");
+  });
+
+  // Its field already says so, and the rows typed replace the saved ones.
+  test("stops there when it was just typed, and saves nothing", async () => {
+    routes({ https: async () => okResponse() });
+
+    const failure = await checkJellyfinServer(URL_TYPED, [
+      header("X-Plain", "abc"),
+      header("X-Typed", "clé"),
+    ]).catch((e) => e);
+
+    expect(failure).toBeInstanceOf(HeaderNotSentError);
+    expect(failure.header).toBe("X-Typed");
+    expect(fetchCalls).toHaveLength(0);
+    expect(persistedHeaders).toHaveLength(0);
+  });
+
+  // Refused for its space, so nothing masks it.
+  test("keeps a secret pasted with its name out of the log", async () => {
+    mockSavedHeaders.set(URL_TYPED, [header("X-Gateway: invented-key", "a")]);
+    routes({ https: async () => statusResponse(403) });
+
+    const failure = await checkJellyfinServer(URL_TYPED).catch((e) => e);
+
+    expect(failure).toBeInstanceOf(HeaderNotSentError);
+    expect(JSON.stringify(loggedMessages)).toContain("headerNotSent");
+    expect(JSON.stringify(loggedMessages)).not.toContain("invented-key");
+  });
+
+  // http is not tried once https answered: its header is not what failed.
+  test("is not named for an address that was not tried", async () => {
+    mockSavedHeaders.set(URL_TYPED, [header("X-Plain", "abc")]);
+    mockSavedHeaders.set("http://jf.example.org", [header("X-Other", "clé")]);
+    routes({ https: async () => statusResponse(403) });
+
+    const failure = await checkJellyfinServer("jf.example.org").catch((e) => e);
+
+    expect(fetchCalls).toHaveLength(1);
+    expect(failure).toBeInstanceOf(HttpNotTriedError);
+    mockSavedHeaders.delete("http://jf.example.org");
+  });
+
+  test("does not stop a server that answers without it", async () => {
+    routes({ https: async () => okResponse() });
+
+    expect(await checkJellyfinServer(URL_TYPED)).toMatchObject({
+      url: URL_TYPED,
+    });
+    expect(
+      (fetchCalls[0]?.init as { headers?: Record<string, string> })?.headers,
+    ).toEqual({ "Accept-Encoding": "gzip" });
   });
 });

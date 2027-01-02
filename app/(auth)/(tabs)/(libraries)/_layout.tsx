@@ -137,7 +137,7 @@ export default function IndexLayout() {
         ],
       },
       {
-        title: "Options",
+        title: t("library.options.options_title"),
         options: [
           {
             type: "toggle" as const,

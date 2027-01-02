@@ -1,4 +1,7 @@
-import { NOTIFICATION_FAMILIES } from "@/constants/Notifications";
+import {
+  NOTIFICATION_FAMILIES,
+  PLAYBACK_NOTIFICATION_CHANNEL,
+} from "@/constants/Notifications";
 
 /**
  * The Android channels, one per family the plugin sends. The person can tune each in the
@@ -31,9 +34,14 @@ export const NOTIFICATION_CHANNELS = [
 type ChannelApi = {
   setNotificationChannelAsync: (
     id: string,
-    channel: { name: string; importance: number },
+    channel: {
+      name: string;
+      importance: number;
+      description?: string;
+      showBadge?: boolean;
+    },
   ) => Promise<unknown> | unknown;
-  AndroidImportance: { DEFAULT: number; HIGH: number };
+  AndroidImportance: { LOW: number; DEFAULT: number; HIGH: number };
 };
 
 /** Creates the channels, or renames them in the app's language when they exist. */
@@ -49,4 +57,16 @@ export const createNotificationChannels = async (
         : notifications.AndroidImportance.DEFAULT,
     });
   }
+  // Kotlin has no translations. Whoever comes first creates it, so it is described as it is
+  // there: quiet and without a badge. The channel of the download progress is not here: the
+  // labels of each download name it (providers/Downloads/liveActivity.ts).
+  await notifications.setNotificationChannelAsync(
+    PLAYBACK_NOTIFICATION_CHANNEL,
+    {
+      name: t("player.playback_channel_name"),
+      description: t("player.playback_channel_description"),
+      importance: notifications.AndroidImportance.LOW,
+      showBadge: false,
+    },
+  );
 };

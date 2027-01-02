@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useTranslation } from "react-i18next";
 import { Animated, Platform, View, type ViewProps } from "react-native";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
@@ -46,6 +47,7 @@ const ParallaxSlideShow = <T,>({
   onEndReached,
   isLoading = false,
 }: PropsWithChildren<Props<T> & ViewProps>) => {
+  const { t } = useTranslation();
   const insets = useSafeAreaInsets();
 
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -152,7 +154,7 @@ const ParallaxSlideShow = <T,>({
                 ListEmptyComponent={
                   <View className='flex flex-col items-center justify-center h-full'>
                     <Text className='font-bold text-xl text-neutral-500'>
-                      No results
+                      {t("common.no_results")}
                     </Text>
                   </View>
                 }

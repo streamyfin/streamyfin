@@ -371,7 +371,7 @@ const TVPosterCardContentComponent: React.FC<
             marginTop: scaleSize(4),
           }}
         >
-          {item.ChildCount} tracks
+          {t("music.track_count", { count: item.ChildCount })}
         </Text>
       );
     }

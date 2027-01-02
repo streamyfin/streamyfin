@@ -28,7 +28,7 @@ jest.mock("@/components/MediaSourceButton", () => ({
 jest.mock("@/components/ItemTechnicalDetails", () => ({
   ItemTechnicalDetailsSheet: () => null,
 }));
-const mockSettings = { defaultBitrate: { key: "4 Mb/s", value: 4_000_000 } };
+const mockSettings = { defaultBitrate: { key: "4 Mbps", value: 4_000_000 } };
 jest.mock("@/utils/atoms/settings", () => ({
   useSettings: () => ({ settings: mockSettings }),
 }));

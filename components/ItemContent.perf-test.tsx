@@ -3,7 +3,7 @@ import type {
   BaseItemPerson,
   MediaStream,
 } from "@jellyfin/sdk/lib/generated-client/models";
-import { act, fireEvent, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { measureRenders } from "reassure";
 import { ItemContent } from "@/components/ItemContent";
@@ -20,15 +20,18 @@ jest.mock(
 );
 // The dropdown is SwiftUI on iOS and a sheet on Android: the double keeps the
 // real option building in MediaSourceButton and lays the rows out inline, so
-// a scenario can press them as a user would.
+// a scenario can press them as a user would. The download sheet, which its own
+// double draws open, has the same menus: the title tells them apart.
 jest.mock("@/components/PlatformDropdown", () => {
   const React = jest.requireActual("react");
   const { Text, TouchableOpacity, View } = jest.requireActual("react-native");
   return {
     PlatformDropdown: ({
+      title,
       groups,
       trigger,
     }: {
+      title?: string;
       groups: {
         title?: string;
         options: { label: string; onPress?: () => void; disabled?: boolean }[];
@@ -37,7 +40,7 @@ jest.mock("@/components/PlatformDropdown", () => {
     }) =>
       React.createElement(
         View,
-        null,
+        { testID: `dropdown-${title}` },
         trigger,
         ...groups.flatMap((group, groupIndex) =>
           group.options.map((option, optionIndex) =>
@@ -283,10 +286,11 @@ const flushQueries = async () => {
   }
 };
 
-// A track's DisplayTitle is also drawn in the technical details; the option
-// carries the dropdown double's testID.
+// Presses a row of the menu beside Play. Its label alone would not do: a track's
+// is also in the technical details, a version's also in the download sheet.
 const pressOption = async (label: string) => {
-  await fireEvent.press(screen.getByTestId(`dropdown-option-${label}`));
+  const menu = within(screen.getByTestId("dropdown-Media options"));
+  await fireEvent.press(menu.getByTestId(`dropdown-option-${label}`));
 };
 
 beforeEach(() => {
@@ -311,7 +315,7 @@ describe("ItemContent (mobile) Performance", () => {
           // Switch the media version: the version item's own UserData is
           // fetched and the technical details redraw for the new source.
           await act(async () => {
-            await fireEvent.press(screen.getByText("Director's Cut"));
+            await pressOption("Director's Cut");
           });
           await flushQueries();
 
