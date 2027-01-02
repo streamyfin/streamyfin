@@ -124,6 +124,7 @@ export async function handOver(
   headers: Record<string, string> | undefined,
   { isInNative = false }: HandOverOptions = {},
 ): Promise<number> {
+  const transcoded = isTranscoded(record);
   // Before native has it: it can start before it answers.
   if (!isInNative) forgetLength(record.id, transfer.url);
   const taskId = await BackgroundDownloader.enqueueDownload(
@@ -131,11 +132,15 @@ export async function handOver(
     destinationPathOf(record),
     transfer.activityMetadata ?? minimalMetadata(record),
     headers,
-    managedDownload({
-      transcoded: isTranscoded(record),
-      keptBytes: bytesToKeep(record, isInNative),
-      allowMetered: true,
-    }),
+    managedDownload(
+      {
+        transcoded,
+        keptBytes: bytesToKeep(record, isInNative),
+        allowMetered: true,
+      },
+      // A conversion has one new try in all, whatever broke it.
+      transcoded ? record.attempts : 0,
+    ),
   );
   keepTask(record.id, transfer.url, taskId);
   return taskId;

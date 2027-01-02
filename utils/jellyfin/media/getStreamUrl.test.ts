@@ -687,6 +687,19 @@ describe("getDownloadStreamUrl", () => {
     );
   });
 
+  test("stops asking when the caller gives up", async () => {
+    const api = makeApi({ MediaSources: [{ Id: "media-1" }] });
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(
+      getDownloadStreamUrl(
+        { api, item: { Id: "item-1", Type: "Movie" }, userId: "user-1" },
+        controller.signal,
+      ),
+    ).rejects.toThrow("canceled");
+  });
+
   test("returns null when the server offers no media source", async () => {
     const api = makeApi();
     api.mock

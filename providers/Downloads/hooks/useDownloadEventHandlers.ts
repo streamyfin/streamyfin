@@ -244,14 +244,16 @@ export function useDownloadEventHandlers({
       async (event: DownloadCompleteEvent) => {
         // Nothing for one that was cancelled as it ended, nor for one that could not be saved: its
         // card stays, and the next opening of the app settles it.
-        const record = applyCompleted(event);
+        const record = await applyCompleted(event, currentDoorContext(), () =>
+          setProcesses(listJobs),
+        );
         if (!record?.media) return;
         const { itemId, media } = record;
         if (record.state === "failed") {
           await failDownload(record, recordFailureReason(record));
           return;
         }
-        // Its file ended short, but the user has paused it: it starts over once resumed.
+        // Its conversion ended short: it starts over, or stays paused.
         if (record.state !== "done") {
           setProcesses(listJobs);
           return;
@@ -286,7 +288,9 @@ export function useDownloadEventHandlers({
   useEffect(() => {
     const errorSub = BackgroundDownloader.addErrorListener(
       async (event: DownloadErrorEvent) => {
-        const record = await applyError(event, currentDoorContext());
+        const record = await applyError(event, currentDoorContext(), () =>
+          setProcesses(listJobs),
+        );
         if (!record) return;
         // Refused once, and handed over again with a new address.
         if (record.state !== "failed") {

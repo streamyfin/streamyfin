@@ -161,8 +161,16 @@ function settle(
     const next = finishTransfer(record, video);
     if (next?.state === "done") settled.finished.push(next);
     if (next?.state === "failed") settled.failed.push(next);
-    // Cut short, it still has the token of the account that left.
-    if (!isOurs && next && next.state !== "done") remaining.leave.push(id);
+    if (!isOurs) {
+      // Cut short, it still has the token of the account that left.
+      if (next && next.state !== "done") remaining.leave.push(id);
+      return;
+    }
+    // A conversion that ended short, and has its new try.
+    if (next?.state === "queued") {
+      if (isQueuePaused()) remaining.pause.push(id);
+      else remaining.give.push({ id, isInNative: false });
+    }
     return;
   }
 
@@ -202,10 +210,35 @@ const isUnwanted = (transfer: ActiveDownload): boolean =>
   !listRecords().some((record) => isAbout(record, transfer)) &&
   !isLeftToCarryOver(transfer.itemId);
 
+let isReading = false;
+let heardMeanwhile: (() => void)[] = [];
+
+/**
+ * Runs what changes the records, after the comparison under way if there is one: it passes over
+ * those that change meanwhile.
+ */
+export function onceCompared(change: () => void): void {
+  if (isReading) heardMeanwhile.push(change);
+  else change();
+}
+
+/** All of it in order: a network that went and came back has gone all the same. */
+function applyHeard(): void {
+  const changes = heardMeanwhile;
+  heardMeanwhile = [];
+  for (const change of changes) change();
+}
+
+function endReading(): void {
+  isReading = false;
+  applyHeard();
+}
+
 async function compareWithNative(
   context: DoorContext,
   onCompared?: (settled: Settled) => void,
 ): Promise<Settled | undefined> {
+  isReading = true;
   const before = listRecords();
   let active: ActiveDownload[];
   let failures: FailedDownload[];
@@ -233,9 +266,14 @@ async function compareWithNative(
   const unwanted = active.filter(isUnwanted);
   finishRemovals();
 
+  const toSettle = before.filter(isUnchanged).map(({ id }) => id);
+  // First: a conversion found cut short needs the try a network loss gives back.
+  applyHeard();
+  const records = toSettle.flatMap((id) => getRecord(id) ?? []);
+
   let settled: Settled = { finished: [], failed: [] };
   const remaining: Remaining = { leave: [], pause: [], give: [] };
-  for (const record of before) {
+  for (const record of records) {
     if (!isUnchanged(record)) continue;
     await attempt(() =>
       settle(
@@ -248,6 +286,9 @@ async function compareWithNative(
       ),
     );
   }
+
+  // Before the titles are handed over, with the tries they have left.
+  endReading();
 
   for (const transfer of unwanted) {
     await attempt(() => isUnwanted(transfer) && stopUnwanted(transfer));
@@ -295,6 +336,7 @@ export function reconcile(
 ): Promise<Settled | undefined> {
   comparison ??= compareWithNative(context, onCompared).finally(() => {
     comparison = undefined;
+    endReading();
   });
   return comparison;
 }

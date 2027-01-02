@@ -406,13 +406,16 @@ describe("going back to the previous version", () => {
     expect(getPendingDownload("show")).toEqual(show);
   });
 
-  test("finds the video of a title finished since, until it is deleted", () => {
+  test("finds the video of a title finished since, until it is deleted", async () => {
     savePendingDownload(pending());
     carryOverPending(context);
     fakeFiles.add(`${DOCUMENTS}/${OLD_NAME}`);
     fakeFiles.setSize(`${DOCUMENTS}/${OLD_NAME}`, 1024);
 
-    applyCompleted({ itemId: "film", taskId: 5, filePath: OLD_FILE, url: "" });
+    await applyCompleted(
+      { itemId: "film", taskId: 5, filePath: OLD_FILE, url: "" },
+      context,
+    );
     expect(getRecord(ID)?.state).toBe("done");
     expect(getPendingDownload("film")).toEqual(pending());
 

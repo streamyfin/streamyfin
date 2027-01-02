@@ -954,6 +954,7 @@ describe("trying a failed title again", () => {
         subtitleStreamIndex: 3,
         maxStreamingBitrate: undefined,
       }),
+      expect.any(AbortSignal),
     );
     expect(enqueued()).toEqual([
       { url: `${urlOf("film")}?new`, path: FILE, keptBytes: 512 },
@@ -971,6 +972,7 @@ describe("trying a failed title again", () => {
     await retryDownload(ID, context);
     expect(mockStreamUrl).toHaveBeenCalledWith(
       expect.objectContaining({ maxStreamingBitrate: 4_000_000 }),
+      expect.any(AbortSignal),
     );
     expect(getTransfer(ID)?.maxBitrate.value).toBe(4_000_000);
   });

@@ -129,6 +129,22 @@ describe("handing a title over to native", () => {
     });
   });
 
+  // Native counts its own tries from 0 for a title it did not have, and a conversion has one in all.
+  test.each([1, 3])(
+    "leaves a conversion no new try after %i",
+    async (attempts) => {
+      await handOver(converted({ attempts }), transfer, undefined);
+      expect(sent()?.[5]).toMatchObject({ retry: { limit: 0 } });
+    },
+  );
+
+  test("leaves an original all its new tries", async () => {
+    await handOver(record({ attempts: 3 }), transfer, undefined);
+    expect(sent()?.[5]).toMatchObject({
+      retry: { limit: DOWNLOAD_ORIGINAL_RETRY_LIMIT },
+    });
+  });
+
   // Native echoes that id in every event, which is how they find their record.
   test("names the item even when no activity could be prepared", async () => {
     await handOver(

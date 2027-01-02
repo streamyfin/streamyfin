@@ -7,6 +7,7 @@ import { nextRecord } from "../engine/transitions";
 import { deleteRecordVideo, deleteReplacedDownload } from "../fileOperations";
 import type { DownloadRecord } from "../store/types";
 import { recordContext } from "./context";
+import { isTranscoded } from "./handOver";
 import { noteFailure } from "./nativeQueue";
 import { deleteTransfer, getTransfer } from "./transferStore";
 
@@ -39,7 +40,8 @@ function finished(
 
 /**
  * Settles a video native has put in place, whether its event says so or it was found on the disk:
- * a download the app lists, or a failure when it is cut short.
+ * a download the app lists, or a failure when it is cut short. A conversion cut short goes back in
+ * line instead while it has its new try, for the caller to give to native.
  *
  * Undefined when that could not be saved. Nothing is deleted then, and the record still waits for
  * its video, so the next comparison with native finds it on the disk and settles it.
@@ -58,15 +60,16 @@ export function finishTransfer(
     const { hasContentLength } = getTransfer(record.id) ?? {};
     if (isDownloadIncomplete(file, { ...media, hasContentLength })) {
       writeToLog("WARN", "Downloaded file is cut short", { bytes: file.size });
-      const failed = noteFailure(
+      const noted = noteFailure(
         record,
         { kind: "incomplete" },
         "unmetered",
         0,
+        !isTranscoded(record),
       );
       deleteRecordVideo(record);
       BackgroundDownloader.rejectLiveActivity(record.itemId);
-      return failed;
+      return noted;
     }
 
     const done = finished(record, file.size, hasContentLength);

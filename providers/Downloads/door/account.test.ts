@@ -39,6 +39,7 @@ import {
 } from "../store/store";
 import type { DownloadRequest } from "../store/types";
 import { cancelForServer } from "./account";
+import { applyNetwork } from "./nativeEvents";
 import { watchOpenings } from "./openings";
 import {
   deleteTransfer,
@@ -270,6 +271,26 @@ describe("signing out", () => {
     }
   });
 
+  // A conversion has one new try: the cut would use it up, and the next one be a failure.
+  test("on iOS, still gives back the try of a cut when the network turns out to have gone", async () => {
+    stubReactNative({ OS: "ios" });
+    given("waiting", {
+      waitReason: "server",
+      source: conversion,
+      attempts: 1,
+      resume: { keptBytes: 0, cutAt: Date.now() },
+    });
+    inNative([listed("film", { taskId: -1, state: "waiting" })]);
+    watch();
+    await settle();
+
+    signOut();
+    await settle();
+    applyNetwork("none");
+
+    expect(getRecord(ID)).toMatchObject({ state: "queued", attempts: 0 });
+  });
+
   test("leaves a paused title paused, a failed one failed and a finished one as it is", async () => {
     given("paused", { resume: { keptBytes: 30 } });
     given("failed", {
@@ -498,7 +519,8 @@ describe("signing in", () => {
 
   // Left by a version that let it go on: it ended short once its account had gone.
   test.each([
-    ["running", "failed"],
+    // In line again with its new try, for the return of its account.
+    ["running", "queued"],
     ["paused", "paused"],
   ] as const)(
     "drops the token of a title of another account whose video is cut short: %s",

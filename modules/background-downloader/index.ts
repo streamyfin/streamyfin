@@ -22,13 +22,16 @@ import BackgroundDownloaderModule from "./src/BackgroundDownloaderModule";
 /**
  * The options of a download that native keeps going by itself. The delays and limits are read
  * here, so that a try made with the app closed follows the same policy as the engine.
+ *
+ * @param triesMade New tries the title already had, which native does not know of.
  */
 export const managedDownload = (
   options: Omit<ManagedDownloadOptions, "retry">,
+  triesMade = 0,
 ): ManagedDownloadOptions => ({
   ...options,
   retry: {
-    limit: retryLimit(options.transcoded),
+    limit: Math.max(0, retryLimit(options.transcoded) - triesMade),
     delaysMs: DOWNLOAD_RETRY_DELAYS_MS,
     intervalMs: DOWNLOAD_RETRY_INTERVAL_MS,
     networkLossGraceMs: DOWNLOAD_NETWORK_LOSS_GRACE_MS,

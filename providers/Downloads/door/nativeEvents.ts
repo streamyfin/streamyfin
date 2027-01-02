@@ -9,7 +9,8 @@ import type {
 import { writeErrorLog, writeToLog } from "@/utils/log";
 import { cancelTransfer, isCancelledTransfer } from "../cancelledTransfers";
 import { engineResume } from "../engine/resume";
-import { failureCode, nextRecord } from "../engine/transitions";
+import { failureCode, nextRecord, settleNetwork } from "../engine/transitions";
+import type { NetworkAccess } from "../engine/types";
 import { deleteUnclaimedVideo } from "../fileOperations";
 import { isFinished } from "../store/downloadedItem";
 import { getRecord, listRecords, putRecord } from "../store/store";
@@ -17,6 +18,7 @@ import type { DownloadRecord } from "../store/types";
 import { filePathToUri } from "../utils";
 import { isLeftToCarryOver } from "./carryPending";
 import { type DoorContext, isOfAccount, recordContext } from "./context";
+import { isQueuePaused } from "./door";
 import { finishTransfer } from "./finishTransfer";
 import { destinationPathOf, isTransferOf } from "./handOver";
 import {
@@ -24,6 +26,7 @@ import {
   isInQueue,
   leaveNative,
   noteFailure,
+  pauseInNative,
 } from "./nativeQueue";
 import { getTransfer, putTransfer } from "./transferStore";
 
@@ -137,9 +140,14 @@ export function applyRetrying(
   const { failure, keptBytes, retryAt } = event;
   const context = recordContext(record, network);
   const running = nextRecord(record, { type: "started" }, context);
+  // A cut without a next try is Android stopping the transfer by itself, or waiting to know whether
+  // the network went. It uses no try there, and must not here.
+  const isStop = failure.kind === "cut" && retryAt === undefined;
   const settled = nextRecord(
     running,
-    { type: "failed", failure, keptBytes },
+    isStop
+      ? { type: "interrupted", keptBytes }
+      : { type: "failed", failure, keptBytes },
     context,
   );
   const givesUp =
@@ -163,13 +171,57 @@ export function applyRetrying(
 }
 
 /**
+ * Gives back the try a cut has cost when the network turns out to have gone with it, also once the
+ * next one runs: iOS leaves it to wait. Only that, native says where the title is.
+ *
+ * @param heardAt when the system said so, which can be a while before it is applied.
+ */
+export function applyNetwork(
+  network: NetworkAccess,
+  heardAt = Date.now(),
+): void {
+  for (const record of listRecords()) {
+    if (!isInQueue(record) && record.state !== "paused") continue;
+    const { attempts, resume } = settleNetwork(
+      record.state === "running" ? { ...record, state: "queued" } : record,
+      { ...recordContext(record, network), now: heardAt },
+    );
+    if (attempts >= record.attempts) continue;
+    saved(() => putRecord({ ...record, attempts, resume }));
+  }
+}
+
+/** Gives native a title that is back in line after it ended there. One that is over stays so. */
+async function handOverAgain(
+  record: DownloadRecord,
+  context: DoorContext,
+  onBackInLine?: () => void,
+): Promise<DownloadRecord | undefined> {
+  if (!isInQueue(record)) return record;
+  onBackInLine?.();
+  try {
+    // The pause may not have got to this one yet.
+    if (isQueuePaused()) await pauseInNative(record.id);
+    else await giveToNative(record.id, context);
+  } catch (error) {
+    writeErrorLog("Could not hand over a download again", error);
+  }
+  const current = getRecord(record.id);
+  // Cancelled and asked for again meanwhile: that download tells its own end.
+  return current?.createdAt === record.createdAt ? current : undefined;
+}
+
+/**
  * Native gave the title up. That is a failure to show, but for the first refusal by the server:
  * the token or the proxy's headers may have changed, so the title is handed over once more with a
  * new address. Nor is it one for a title whose account has left: that is why it was refused.
+ *
+ * @param onBackInLine runs once the record says so, before the server is asked for that address.
  */
 export async function applyError(
   event: DownloadErrorEvent,
   context: DoorContext,
+  onBackInLine?: () => void,
 ): Promise<DownloadRecord | undefined> {
   const record = recordOf(event);
   if (!record) return undefined;
@@ -181,22 +233,22 @@ export async function applyError(
   const next = saved(() =>
     noteFailure(record, failure, context.network, keptBytes),
   );
-  if (!next || next.state === "failed") return next;
-  try {
-    await giveToNative(record.id, context);
-  } catch (error) {
-    writeErrorLog("Could not hand over a download that was refused", error);
-  }
-  return getRecord(record.id);
+  return next && handOverAgain(next, context, onBackInLine);
 }
 
 /**
  * Native put the whole video in place. That also finishes a title paused as its last bytes came in.
  * A video no record waits for was cancelled while it ended, and is deleted.
+ *
+ * A conversion that ended short is handed over once more, as another conversion.
+ *
+ * @param onBackInLine runs once the record says so, before the server is asked for its address.
  */
-export function applyCompleted(
+export async function applyCompleted(
   event: DownloadCompleteEvent,
-): DownloadRecord | undefined {
+  context: DoorContext,
+  onBackInLine?: () => void,
+): Promise<DownloadRecord | undefined> {
   // A music download, which follows its own tasks.
   if (!event.itemId) return undefined;
   const record = unfinishedRecordOf(event);
@@ -205,8 +257,9 @@ export function applyCompleted(
     return undefined;
   }
   // Under its own path: the one native tells can be of a container iOS has moved since.
-  return finishTransfer(
+  const next = finishTransfer(
     record,
     new File(filePathToUri(destinationPathOf(record))),
   );
+  return next && handOverAgain(next, context, onBackInLine);
 }

@@ -8,8 +8,13 @@ import { store } from "@/utils/store";
 import { accountSignal, noteAccounts, stopDownloads } from "./account";
 import { carryOverPending } from "./carryPending";
 import type { DoorContext } from "./context";
-import { networkAccess, refreshNetworkAccess } from "./networkAccess";
-import { reconcile, type Settled } from "./reconcile";
+import { applyNetwork } from "./nativeEvents";
+import {
+  networkAccess,
+  onNetworkChange,
+  refreshNetworkAccess,
+} from "./networkAccess";
+import { onceCompared, reconcile, type Settled } from "./reconcile";
 
 /** What the door goes by at this moment, for a caller that is not rendered again when it changes. */
 export const currentDoorContext = (): DoorContext => ({
@@ -115,6 +120,12 @@ export function watchOpenings(
     if (session) open(onSettled);
   });
   const unsubscribes = [
+    // Native tells a failure once: one passed over for a record that changed would be lost.
+    onNetworkChange((network) => {
+      // Whether a cut was recent is told from here: native can take long to answer.
+      const heardAt = Date.now();
+      onceCompared(() => applyNetwork(network, heardAt));
+    }),
     store.sub(apiAtom, onSessionChange),
     store.sub(userAtom, onSessionChange),
   ];

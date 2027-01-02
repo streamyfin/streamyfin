@@ -71,12 +71,15 @@ export function stopInNative(record: DownloadRecord): void {
  * Notes a failure native does not try again, and drops the address: whatever comes next asks for
  * another. Failed, but for a first refusal, which puts the record back in line to be given to
  * native with that new address.
+ *
+ * @param isFinal False to put the record back in line as well while the engine allows it a new try.
  */
 export function noteFailure(
   record: DownloadRecord,
   failure: TransferFailure,
   network: NetworkAccess,
   keptBytes = engineResume(record).keptBytes,
+  isFinal = true,
 ): DownloadRecord {
   const context = recordContext(record, network);
   // Only a running record can fail, and this one may have failed before its start was heard.
@@ -86,19 +89,22 @@ export function noteFailure(
     { type: "failed", failure, keptBytes },
     context,
   );
-  const next: DownloadRecord =
-    // The same object is a record the failure is not for: one paused meanwhile stays paused.
-    settled === record ||
-    settled.state === "failed" ||
-    engineResume(settled).freshAddress
-      ? settled
-      : {
-          // The engine would go on, but native has the last word and starts it no more.
-          ...settled,
-          state: "failed",
-          waitReason: undefined,
-          lastError: { code: failureCode(failure), at: context.now },
-        };
+  let next = settled;
+  // The same object is a record the failure is not for: one paused meanwhile stays paused.
+  const goesOn =
+    settled !== record &&
+    settled.state !== "failed" &&
+    !engineResume(settled).freshAddress;
+  if (goesOn) {
+    next = {
+      // The engine would wait for native to start it, but native is done with it.
+      ...settled,
+      state: isFinal ? "failed" : "queued",
+      waitReason: undefined,
+      lastError: { code: failureCode(failure), at: context.now },
+      resume: { ...engineResume(settled), retryAt: undefined },
+    };
+  }
   // The server no longer has the file, so nothing can complete what is here of it.
   const isLost = next.state === "failed" && !canRetry(next);
   const noted = isLost ? { ...next, resume: undefined } : next;
@@ -126,7 +132,7 @@ function noteRunning(record: DownloadRecord, network: NetworkAccess): void {
   }
 }
 
-/** The record as the server would send it now: an original and a conversion share no byte. */
+/** The record as the server would send it now: an original and a conversion share no byte or try. */
 function sentAs(record: DownloadRecord, transcodingUrl: string | undefined) {
   if (!record.media) return record;
   const next: DownloadRecord = {
@@ -142,7 +148,7 @@ function sentAs(record: DownloadRecord, transcodingUrl: string | undefined) {
   };
   return isTranscoded(next) === isTranscoded(record)
     ? next
-    : { ...next, resume: undefined };
+    : { ...next, attempts: 0, resume: undefined };
 }
 
 /** Builds the address of a record that has none. Undefined when it is no longer the one to use. */
@@ -346,7 +352,7 @@ export async function leaveNative(id: string): Promise<void> {
   const isIos = Platform.OS === "ios";
   if (isIos) forgetKeptBytes(record);
   const context = recordContext(record, "unmetered");
-  const { keptBytes } = engineResume(record);
+  const { keptBytes, cutAt } = engineResume(record);
   // Paused first, for one native failed to pause. Both leave a failed one as it is.
   const next = isInQueue(before)
     ? nextRecord(
@@ -355,8 +361,12 @@ export async function leaveNative(id: string): Promise<void> {
         context,
       )
     : record;
-  if (isIos || next !== record) {
-    putRecord(isIos ? { ...next, resume: undefined } : next);
+  if (isIos) {
+    // The network can still turn out to have gone with the cut, which gives its try back.
+    const resume = cutAt === undefined ? undefined : { cutAt };
+    putRecord({ ...next, resume });
+  } else if (next !== record) {
+    putRecord(next);
   }
 }
 
