@@ -37,6 +37,10 @@ import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
 import { useRemapHiddenLibraries } from "@/hooks/useRemapHiddenLibraries";
 import { useInvalidatePlaybackProgressCache } from "@/hooks/useRevalidatePlaybackProgressCache";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import {
+  useRequestFailedMessage,
+  useServerUnreachableMessage,
+} from "@/hooks/useServerUnreachableMessage";
 import { useDownload } from "@/providers/DownloadProvider";
 import { useIntroSheet } from "@/providers/IntroSheetProvider";
 import {
@@ -104,6 +108,7 @@ const HomeMobile = () => {
     loading: retryLoading,
     retryCheck,
   } = useNetworkStatus();
+  const unreachableMessage = useServerUnreachableMessage();
   const invalidateCache = useInvalidatePlaybackProgressCache();
   const [loadedSections, setLoadedSections] = useState<Set<string>>(new Set());
   const { showIntro } = useIntroSheet();
@@ -190,6 +195,7 @@ const HomeMobile = () => {
 
   const {
     data,
+    error,
     isError,
     isLoading: l1,
     refetch: refetchViews,
@@ -212,6 +218,7 @@ const HomeMobile = () => {
   useRemapHiddenLibraries(data, user?.Id);
   // A refresh that fails keeps the libraries it had, and the home with them.
   const e1 = isError && !data;
+  const failedMessage = useRequestFailedMessage(error);
 
   const latestMediaLibraries = useMemo(() => {
     const excludedIds = new Set([
@@ -517,7 +524,7 @@ const HomeMobile = () => {
       subtitle = t("home.checking_server_connection_message");
     } else if (!serverConnected) {
       title = t("home.server_unreachable");
-      subtitle = t("home.server_unreachable_message");
+      subtitle = unreachableMessage;
     }
     return (
       <View className='flex flex-col items-center justify-center h-full -mt-6 px-8'>
@@ -562,11 +569,9 @@ const HomeMobile = () => {
 
   if (e1)
     return (
-      <View className='flex flex-col items-center justify-center h-full -mt-6'>
+      <View className='flex flex-col items-center justify-center h-full -mt-6 px-8'>
         <Text className='text-3xl font-bold mb-2'>{t("home.oops")}</Text>
-        <Text className='text-center opacity-70'>
-          {t("companion_login.error_generic")}
-        </Text>
+        <Text className='text-center opacity-70'>{failedMessage}</Text>
         <View className='mt-4'>
           <Button
             color='black'

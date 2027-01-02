@@ -1,22 +1,19 @@
 /** The custom headers a server or an integration is sent, in rows of the TV's pages. */
-import { useAtomValue } from "jotai";
 import { Fragment, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ViewInstance } from "react-native";
 import type { RowLook } from "@/components/settings/rows/look";
 import { useCustomHeaderRows } from "@/hooks/useCustomHeaderRows";
 import { useHeldBackHeaders } from "@/hooks/useHeldBackHeaders";
+import { useJellyfinHeaderNames } from "@/hooks/useJellyfinHeaderNames";
 import { useTVHeaderFocus } from "@/hooks/useTVHeaderFocus";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import {
   type CustomHeader,
-  customHeadersVersionAtom,
   getIntegrationHeaderConfig,
-  getJellyfinHeaders,
   HEADER_PRESETS,
   type HeaderConfig,
   type HeaderSource,
-  hasHeaders,
   type IntegrationKey,
   presetRows,
   updateIntegrationHeaderConfig,
@@ -60,9 +57,8 @@ const HeaderRows = ({
 }) => {
   const { t } = useTranslation();
   const { showOptions } = useTVOptionModal();
-  const { updateRow, removeRow, appendRows, replaceRows } = useCustomHeaderRows(
-    { headers, onChange, onCommit },
-  );
+  const { updateRow, removeRow, appendRows, replaceRows, problemOf } =
+    useCustomHeaderRows({ headers, onChange, onCommit });
   const { addRef, headerRef, leaveHeader } = useTVHeaderFocus(headers.length);
 
   const action = (
@@ -120,6 +116,7 @@ const HeaderRows = ({
               look={freeLook(`${row}-name`, t("custom_headers.header_key"))}
               about={about}
               value={header.key}
+              problem={problemOf(index, "key")}
               secret={false}
               placeholder={t("custom_headers.header_name_placeholder")}
               onChange={(key) => updateRow(index, { key }, true)}
@@ -128,6 +125,7 @@ const HeaderRows = ({
               look={freeLook(`${row}-value`, t("custom_headers.header_value"))}
               about={t("custom_headers.security_note")}
               value={header.value}
+              problem={problemOf(index, "value")}
               secret
               placeholder={t("custom_headers.header_value_placeholder")}
               onChange={(value) => updateRow(index, { value }, true)}
@@ -202,8 +200,7 @@ export const IntegrationHeaders = ({
   const [config, setConfig] = useState<HeaderConfig>(() =>
     getIntegrationHeaderConfig(integration),
   );
-  // The Jellyfin headers change on another page, with this one still mounted.
-  useAtomValue(customHeadersVersionAtom);
+  const { sent, notSent } = useJellyfinHeaderNames();
 
   const save = (next: HeaderConfig) => {
     setConfig(next);
@@ -220,9 +217,11 @@ export const IntegrationHeaders = ({
     none: t("custom_headers.integration_none"),
     jellyfin: t("custom_headers.using_jellyfin_headers"),
   };
-  const nothingToReuse =
-    config.source === "jellyfin" &&
-    !hasHeaders(getJellyfinHeaders(storage.getString("serverUrl")));
+  // In the panel, not a row of its own: the focus keeps its way.
+  const reused =
+    notSent.length > 0
+      ? notSent.map((name) => t("custom_headers.not_sent", { name })).join("\n")
+      : sent.length === 0 && t("custom_headers.no_jellyfin_headers");
 
   return (
     <>
@@ -230,9 +229,10 @@ export const IntegrationHeaders = ({
         look={{
           ...freeLook(`${integration}-headers`, title),
           description: says[config.source],
-          notice: nothingToReuse
-            ? { text: t("custom_headers.no_jellyfin_headers"), locked: false }
-            : undefined,
+          notice:
+            config.source === "jellyfin" && reused
+              ? { text: reused, locked: false }
+              : undefined,
         }}
         about={about}
         preferred={preferred}

@@ -32,7 +32,6 @@ import {
   createSocketFailureRecorder,
   reportSocketFastRetriesExhausted,
 } from "@/utils/jellyfin/socketFailure";
-import { withoutValuesRefusedBySocket } from "@/utils/jellyfin/socketHeaders";
 import {
   registerBackgroundRetainer,
   SocketLifecycle,
@@ -266,10 +265,7 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
     // DOM typings don't know about it), so a server behind an access gateway
     // can complete the upgrade handshake.
     const headers = withUserAgent(
-      withAcceptLanguage(
-        withoutValuesRefusedBySocket(getJellyfinHeaders(api.basePath)),
-        acceptLanguage,
-      ),
+      withAcceptLanguage(getJellyfinHeaders(api.basePath), acceptLanguage),
     );
     const newWebSocket = hasHeaders(headers)
       ? new (WebSocket as unknown as RNWebSocketConstructor)(url, undefined, {

@@ -13,6 +13,10 @@ const mockRequestTVFocus = jest.fn();
 jest.mock("@/utils/requestTVFocus", () => ({
   requestTVFocus: (view: unknown) => mockRequestTVFocus(view),
 }));
+jest.mock(
+  "react-i18next",
+  () => jest.requireActual("@/test-utils/i18next").translationWithValuesModule,
+);
 jest.mock("@/constants/TVTypography", () => ({
   useScaledTVTypography: () => ({ body: 20, callout: 18 }),
 }));
@@ -100,3 +104,27 @@ it.each([
     platform.restore();
   },
 );
+
+// The first server is added here, before any settings page can be reached.
+it("says under the field which character cannot be sent, and moves no focus", async () => {
+  await render(<Form />);
+  mockRequestTVFocus.mockClear();
+  const value = screen.getAllByPlaceholderText(
+    "custom_headers.header_value_placeholder",
+  )[0];
+
+  await fireEvent.changeText(value, "clé");
+  expect(
+    screen.getByText("custom_headers.refused_character: é"),
+  ).toBeOnTheScreen();
+  // The same field: one mounted again would close the keyboard.
+  expect(
+    screen.getAllByPlaceholderText(
+      "custom_headers.header_value_placeholder",
+    )[0],
+  ).toBe(value);
+  expect(mockRequestTVFocus).not.toHaveBeenCalled();
+
+  await fireEvent.changeText(value, "cle");
+  expect(screen.queryByText(/refused_character/)).toBeNull();
+});

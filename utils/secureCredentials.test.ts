@@ -685,3 +685,99 @@ describe("makeServerHeadersReadableWhileLocked", () => {
     expect(secureStoreValues.size).toBe(2);
   });
 });
+
+describe("a header holding a character that cannot be sent", () => {
+  const OLD = "https://jellyfin.example.com/emby";
+  const NEW = "https://jellyfin.example.com";
+
+  const plain = { key: "X-Plain", value: "abc", enabled: true };
+  const accent = { key: "X-Accent", value: "clé", enabled: true };
+  const saved = () =>
+    getServerCustomHeaders(OLD).map(({ key, value, enabled }) => ({
+      key,
+      value,
+      enabled,
+    }));
+  /** What a build that took any character left on the device. */
+  const storeAccent = () => {
+    updateServerCustomHeaders(OLD, [plain, { ...accent, value: "cle" }]);
+    const [, { secureValueKey }] = getServerCustomHeaders(OLD);
+    secureStoreValues.set(secureValueKey as string, "clé");
+  };
+
+  test("is not saved, and the others are", () => {
+    updateServerCustomHeaders(OLD, [accent, plain]);
+    expect(saved()).toEqual([plain]);
+  });
+
+  test("leaves the value saved before it", () => {
+    updateServerCustomHeaders(OLD, [plain]);
+    const [row] = getServerCustomHeaders(OLD);
+
+    updateServerCustomHeaders(OLD, [{ ...row, value: "clé" }]);
+    expect(saved()).toEqual([plain]);
+  });
+
+  // An editor still open holds a row it added without its key.
+  test.each([
+    ["its value", { value: "clé" }],
+    ["its name", { key: "X-Plainé" }],
+    ["both", { key: "X-Plainé", value: "changed" }],
+  ])("leaves a row just added as it was saved: %s", (_what, typed) => {
+    const added = { ...plain, rowId: "row-1" };
+    updateServerCustomHeaders(OLD, [added]);
+
+    updateServerCustomHeaders(OLD, [{ ...added, ...typed }]);
+    expect(saved()).toEqual([plain]);
+
+    // Corrected: the same row, not one more.
+    updateServerCustomHeaders(OLD, [{ ...added, key: "X-Fixed" }]);
+    expect(saved()).toEqual([{ ...plain, key: "X-Fixed" }]);
+    expect(storage.getString("previousServers")).not.toContain("row-1");
+  });
+
+  test("is not mistaken for a saved one of the same name", () => {
+    updateServerCustomHeaders(OLD, [plain]);
+    const rows = getServerCustomHeaders(OLD);
+
+    updateServerCustomHeaders(OLD, [
+      ...rows,
+      { ...plain, value: "clé", rowId: "row-2" },
+    ]);
+    expect(saved()).toEqual([plain]);
+  });
+
+  test("leaves the name and the value saved together", () => {
+    updateServerCustomHeaders(OLD, [plain]);
+    const [row] = getServerCustomHeaders(OLD);
+
+    updateServerCustomHeaders(OLD, [
+      { ...row, key: "X-Plainé", value: "changed", enabled: false },
+    ]);
+    // Turned off all the same.
+    expect(saved()).toEqual([{ ...plain, enabled: false }]);
+
+    updateServerCustomHeaders(OLD, [{ ...row, key: "X-Other", value: "clé" }]);
+    expect(saved()).toEqual([plain]);
+  });
+
+  test("stays listed when an earlier build saved it, and can be turned off", () => {
+    storeAccent();
+    const rows = getServerCustomHeaders(OLD);
+
+    updateServerCustomHeaders(OLD, rows);
+    expect(saved()).toEqual([plain, accent]);
+
+    updateServerCustomHeaders(OLD, [rows[0], { ...rows[1], enabled: false }]);
+    expect(saved()).toEqual([plain, { ...accent, enabled: false }]);
+  });
+
+  test("follows its server to a new address, to be corrected there", async () => {
+    storeAccent();
+    await renameSavedServer(OLD, NEW);
+    expect(getServerCustomHeaders(NEW)).toEqual([
+      expect.objectContaining(plain),
+      expect.objectContaining(accent),
+    ]);
+  });
+});

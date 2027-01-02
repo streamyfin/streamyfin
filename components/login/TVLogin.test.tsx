@@ -12,6 +12,11 @@ import type { QuickConnectStatus } from "@/hooks/useQuickConnect";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { pressTVBack } from "@/test-utils/tvBackPress";
 import type { CustomHeader } from "@/utils/customHeaders/types";
+import { markExpectedError } from "@/utils/errors";
+import type {
+  SavedServer,
+  SavedServerAccount,
+} from "@/utils/secureCredentials";
 
 const mockInitiateQuickConnect = jest.fn(async () => "123456");
 const mockStopQuickConnectPolling = jest.fn();
@@ -118,21 +123,63 @@ const MockSaveAccountModal = (props: SaveModalProps) =>
 jest.mock("@/components/login/TVPINEntryModal", () => ({
   TVPINEntryModal: () => null,
 }));
+type PasswordModalProps = {
+  visible: boolean;
+  onSubmit: (password: string) => Promise<void>;
+};
 jest.mock("@/components/login/TVPasswordEntryModal", () => ({
-  TVPasswordEntryModal: () => null,
+  TVPasswordEntryModal: (props: PasswordModalProps) => MockPasswordModal(props),
 }));
+const MockPasswordModal = (props: PasswordModalProps) =>
+  props.visible ? (
+    <Pressable onPress={() => props.onSubmit("secret")}>
+      <Text>submit the password</Text>
+    </Pressable>
+  ) : null;
+type ServerSelectionProps = {
+  onAddServer: () => void;
+  onServerSelect: (server: SavedServer) => void;
+};
 jest.mock("@/components/login/TVServerSelectionScreen", () => ({
-  TVServerSelectionScreen: (props: { onAddServer: () => void }) =>
+  TVServerSelectionScreen: (props: ServerSelectionProps) =>
     MockServerSelection(props),
 }));
-const MockServerSelection = (props: { onAddServer: () => void }) => (
-  <Pressable onPress={props.onAddServer}>
-    <Text>add server</Text>
+const MockServerSelection = (props: ServerSelectionProps) => (
+  <>
+    <Pressable onPress={props.onAddServer}>
+      <Text>add server</Text>
+    </Pressable>
+    <Pressable
+      onPress={() =>
+        props.onServerSelect({
+          address: "https://media.example.com",
+          accounts: [],
+        })
+      }
+    >
+      <Text>saved server</Text>
+    </Pressable>
+  </>
+);
+type UserSelectionProps = { onUserSelect: (user: SavedServerAccount) => void };
+jest.mock("@/components/login/TVUserSelectionScreen", () => ({
+  TVUserSelectionScreen: (props: UserSelectionProps) =>
+    MockUserSelection(props),
+}));
+const MockUserSelection = (props: UserSelectionProps) => (
+  <Pressable
+    onPress={() =>
+      props.onUserSelect({
+        userId: "user-1",
+        username: "someone",
+        securityType: "password",
+        savedAt: 1,
+      })
+    }
+  >
+    <Text>account with a password</Text>
   </Pressable>
 );
-jest.mock("@/components/login/TVUserSelectionScreen", () => ({
-  TVUserSelectionScreen: () => null,
-}));
 type ConnectProps = {
   onConnect: (url: string, headers?: CustomHeader[]) => Promise<void>;
 };
@@ -204,6 +251,36 @@ describe("TVLogin", () => {
       ["login.connection_failed", "login.https_answered_http_not_tried"],
     ]);
   });
+
+  // A gateway that wants a header the app cannot send refuses the password too.
+  test.each([
+    [
+      "what the sign-in says went wrong",
+      markExpectedError(new Error("the header X-Gateway was not sent")),
+      "the header X-Gateway was not sent",
+    ],
+    [
+      "a wrong password for any other failure",
+      new Error("Request failed with status code 401"),
+      "login.invalid_username_or_password",
+    ],
+  ])(
+    "shows %s when a saved account's password is refused",
+    async (_case, failure, shown) => {
+      getDefaultStore().set(apiAtom as never, null as never);
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+      mockJellyfin.loginWithPassword.mockRejectedValueOnce(failure);
+      await render(<TVLogin />);
+
+      await fireEvent.press(screen.getByText("saved server"));
+      await fireEvent.press(screen.getByText("account with a password"));
+      await fireEvent.press(screen.getByText("submit the password"));
+
+      expect(
+        alert.mock.calls.map(([title, message]) => [title, message]),
+      ).toEqual([["login.connection_failed", shown]]);
+    },
+  );
 
   test("says where the address redirects when no server answers there", async () => {
     getDefaultStore().set(apiAtom as never, null as never);
@@ -727,6 +804,20 @@ describe("TVLogin", () => {
     expect(alert).toHaveBeenCalledWith(
       "login.error_title",
       "companion_login.error_quick_connect_disabled",
+    );
+  });
+
+  test("says which header was not sent rather than that Quick Connect is off", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    mockInitiateQuickConnect.mockRejectedValueOnce(
+      markExpectedError(new Error("X-Gateway was not sent")),
+    );
+    await render(<TVLogin />);
+    await startQuickConnect();
+
+    expect(alert).toHaveBeenCalledWith(
+      "login.error_title",
+      "X-Gateway was not sent",
     );
   });
 

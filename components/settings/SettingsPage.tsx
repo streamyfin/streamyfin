@@ -8,6 +8,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { Platform, ScrollView, StyleSheet, View } from "react-native";
 import { SETTINGS_GROUP_GAP } from "@/constants/Settings";
+import { KeyboardRoomContext, useKeyboardRoom } from "@/hooks/useKeyboardRoom";
 import { useMediaPreferences } from "@/hooks/useMediaPreferences";
 import type { ResetWriters } from "@/hooks/useResetSettings";
 import {
@@ -191,6 +192,9 @@ const PageBody = ({
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const bottomInset = useAdjustedListBottomInset();
+  const { scrollRef, onScroll, room, keyboardPadding } = useKeyboardRoom(
+    insets.bottom - bottomInset,
+  );
   const { available: syncPlay } = useSyncPlay();
   const platform = platformFamilyOf(Platform);
   const env: SettingRowEnv = useMemo(
@@ -287,80 +291,85 @@ const PageBody = ({
   }
 
   return (
-    <ScrollView
-      contentInsetAdjustmentBehavior='automatic'
-      contentContainerStyle={{
-        paddingLeft: insets.left + 16,
-        paddingRight: insets.right + 16,
-        paddingBottom: bottomInset + 16,
-        paddingTop: Platform.OS === "android" ? 10 : 0,
-        gap: SETTINGS_GROUP_GAP,
-      }}
-    >
-      {startingAt(groups, firstGroup).map(({ group, rows }) => {
-        const title = group.titleKey ? t(group.titleKey) : group.name;
-        const footer = group.descriptionKey
-          ? t(group.descriptionKey)
-          : undefined;
-        const groupPiece = groupPieces?.[group.id];
-        if (groupPiece !== undefined) {
-          return (
-            <View key={group.id} testID={`settings-group-${group.id}`}>
-              {pieceDot(rows)}
-              {title ? <GroupHeader text={title} /> : null}
-              {groupPiece}
-              {footer ? <GroupFooter text={footer} /> : null}
-            </View>
-          );
-        }
-        return rows.every(drawsOwnGroup) ? (
-          <Fragment key={group.id}>
-            {rows.map((row) => {
-              const piece = pieceOf(pieceNameOf(row));
-              // No box without a dot: a piece can draw nothing, and take no gap.
-              return isChanged(row) ? (
-                <View key={row}>
-                  {pieceDot([row])}
-                  {piece}
-                </View>
-              ) : (
-                <Fragment key={row}>{piece}</Fragment>
-              );
-            })}
-          </Fragment>
-        ) : (
-          <SettingsGroup
-            key={group.id}
-            id={group.id}
-            title={title}
-            footer={footer}
-          >
-            {rows.map((row) => {
-              const key = settingRowKey(row);
-              if (key === null || customOf(row) !== null) {
-                return (
-                  <Fragment key={row}>{pieceOf(pieceNameOf(row))}</Fragment>
+    <KeyboardRoomContext.Provider value={room}>
+      <ScrollView
+        ref={scrollRef}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+        contentInsetAdjustmentBehavior='automatic'
+        contentContainerStyle={{
+          paddingLeft: insets.left + 16,
+          paddingRight: insets.right + 16,
+          paddingBottom: bottomInset + 16 + keyboardPadding,
+          paddingTop: Platform.OS === "android" ? 10 : 0,
+          gap: SETTINGS_GROUP_GAP,
+        }}
+      >
+        {startingAt(groups, firstGroup).map(({ group, rows }) => {
+          const title = group.titleKey ? t(group.titleKey) : group.name;
+          const footer = group.descriptionKey
+            ? t(group.descriptionKey)
+            : undefined;
+          const groupPiece = groupPieces?.[group.id];
+          if (groupPiece !== undefined) {
+            return (
+              <View key={group.id} testID={`settings-group-${group.id}`}>
+                {pieceDot(rows)}
+                {title ? <GroupHeader text={title} /> : null}
+                {groupPiece}
+                {footer ? <GroupFooter text={footer} /> : null}
+              </View>
+            );
+          }
+          return rows.every(drawsOwnGroup) ? (
+            <Fragment key={group.id}>
+              {rows.map((row) => {
+                const piece = pieceOf(pieceNameOf(row));
+                // No box without a dot: a piece can draw nothing, and take no gap.
+                return isChanged(row) ? (
+                  <View key={row}>
+                    {pieceDot([row])}
+                    {piece}
+                  </View>
+                ) : (
+                  <Fragment key={row}>{piece}</Fragment>
                 );
-              }
-              return settingRow(key);
-            })}
-          </SettingsGroup>
-        );
-      })}
-      {onPage.some((key) => key !== null && isResettable(key)) ? (
-        <ResetPageLink
-          page={page}
-          changed={onPage.some((key) => key !== null && isChanged(key))}
-          writers={{
-            syncPlay,
-            serverVersion: profile.serverVersion,
-            updateMediaSettings: profile.updateMediaSettings,
-            profileReady: profile.ready,
-            resetSeerr,
-          }}
-        />
-      ) : null}
-    </ScrollView>
+              })}
+            </Fragment>
+          ) : (
+            <SettingsGroup
+              key={group.id}
+              id={group.id}
+              title={title}
+              footer={footer}
+            >
+              {rows.map((row) => {
+                const key = settingRowKey(row);
+                if (key === null || customOf(row) !== null) {
+                  return (
+                    <Fragment key={row}>{pieceOf(pieceNameOf(row))}</Fragment>
+                  );
+                }
+                return settingRow(key);
+              })}
+            </SettingsGroup>
+          );
+        })}
+        {onPage.some((key) => key !== null && isResettable(key)) ? (
+          <ResetPageLink
+            page={page}
+            changed={onPage.some((key) => key !== null && isChanged(key))}
+            writers={{
+              syncPlay,
+              serverVersion: profile.serverVersion,
+              updateMediaSettings: profile.updateMediaSettings,
+              profileReady: profile.ready,
+              resetSeerr,
+            }}
+          />
+        ) : null}
+      </ScrollView>
+    </KeyboardRoomContext.Provider>
   );
 };
 

@@ -44,6 +44,8 @@ export interface TVRowProps
   readonly title: string;
   /** How many lines its title takes at most; all of them without it. */
   readonly titleLines?: number;
+  /** What is wrong with its value, under the title. */
+  readonly problem?: string;
   /** What the left of the screen says while it has the focus. */
   readonly panel: TVPanelContent;
   readonly accessibilityHint?: string;
@@ -81,6 +83,7 @@ export const TVRow = ({
   testID,
   title,
   titleLines,
+  problem,
   panel,
   locked = false,
   dimmed = false,
@@ -134,7 +137,8 @@ export const TVRow = ({
         onPress={opener.onPress}
         onFocus={handleFocus}
         onBlur={handleBlur}
-        accessibilityLabel={place ? `${title}, ${place}` : title}
+        // What is wrong with it too: hints can be turned off.
+        accessibilityLabel={[title, place, problem].filter(Boolean).join(", ")}
         // One element, which hides its dot.
         accessibilityHint={
           [accessibilityHint, changed && t("home.settings.reset.changed")]
@@ -198,6 +202,16 @@ export const TVRow = ({
               {title}
             </Text>
             {place ? <Text style={ink}>{place}</Text> : null}
+            {problem ? (
+              <Text
+                style={{
+                  fontSize: ink.fontSize,
+                  color: lit ? Colors.dangerDark : Colors.dangerLight,
+                }}
+              >
+                {problem}
+              </Text>
+            ) : null}
           </View>
           <View
             style={[

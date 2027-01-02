@@ -1,6 +1,11 @@
 import { atom } from "jotai";
 import {
   normalizeCustomHeaders,
+  refusedHeaderName,
+  refusedHeaderNames,
+  refusedInHeaderName,
+  refusedInHeaderValue,
+  typedHeaders,
   usableCustomHeaders,
 } from "@/utils/customHeaders/normalize";
 import {
@@ -74,6 +79,11 @@ const jellyfinHeadersForUrl = (
 export const customHeadersModule = () => ({
   // Pure, so the specs exercise the real thing.
   normalizeCustomHeaders,
+  refusedHeaderName,
+  refusedHeaderNames,
+  refusedInHeaderName,
+  refusedInHeaderValue,
+  typedHeaders,
   usableCustomHeaders,
   hasHeaders,
   optionsWithOptionalHeaders,
