@@ -70,15 +70,15 @@ export function useCardGrid({
   // leave ragged gaps. Reserve the tallest card's height for every cell and
   // let the shorter ones sit at the top of it. A grid of one shape (the usual
   // case) reserves exactly that shape and wastes nothing.
-  const cellHeight = useMemo(() => {
-    if (cards.length === 0) return cardWidth / layout.aspectRatio;
+  const tallestRatio = useMemo(() => {
+    if (cards.length === 0) return layout.aspectRatio;
     // A smaller ratio is a taller card.
-    const tallest = cards.reduce(
+    return cards.reduce(
       (min, card) => Math.min(min, card.aspectRatio ?? layout.aspectRatio),
       Number.POSITIVE_INFINITY,
     );
-    return cardWidth / tallest;
-  }, [cards, cardWidth, layout.aspectRatio]);
+  }, [cards, layout.aspectRatio]);
+  const cellHeight = cardWidth / tallestRatio;
 
   // A column is wider than the card it holds, so each card is nudged within
   // its column to land on the row inset and keep even gutters. Doing it here
@@ -116,13 +116,40 @@ export function useCardGrid({
     [cardWidth, cellHeight, columnOffset, kind, handlePress, handleLongPress],
   );
 
+  const renderEmpty = useCallback(
+    (index: number) => (
+      <View
+        style={{
+          width: "100%",
+          height: cellHeight,
+          paddingLeft: columnOffset(index),
+        }}
+      >
+        <View
+          style={{
+            width: cardWidth,
+            height: cellHeight,
+            borderRadius: layout.cornerRadius,
+            backgroundColor: "#171717",
+          }}
+        />
+      </View>
+    ),
+    [cardWidth, cellHeight, columnOffset, layout],
+  );
+
   const keyExtractor = useCallback((card: CardData) => card.id, []);
 
   return {
     /** Feed the list these instead of the raw items. */
     data: cards,
     renderItem,
+    /** The place of a card that is not there yet, see `usePlacedCards`. */
+    renderEmpty,
     keyExtractor,
+    /** What the height of every row comes from. */
+    cardWidth,
+    tallestRatio,
     /** Vertical gap between rows. */
     rowGap: layout.spacing,
     /** Mount alongside the list; renders nothing until a long press. */

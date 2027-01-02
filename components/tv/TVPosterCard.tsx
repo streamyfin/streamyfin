@@ -17,7 +17,10 @@ import { Text } from "@/components/common/Text";
 import { WatchedIndicator } from "@/components/WatchedIndicator";
 import { Colors } from "@/constants/Colors";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
-import { useScaledTVTypography } from "@/constants/TVTypography";
+import {
+  TV_LINE_HEIGHT,
+  useScaledTVTypography,
+} from "@/constants/TVTypography";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { episodeCode } from "@/utils/episodeLabel";
 import { resolveItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
@@ -91,6 +94,20 @@ export interface TVPosterCardProps {
 }
 
 const POSTER_IMAGE_STYLE = { width: "100%", height: "100%" } as const;
+
+const DEFAULT_TITLE_LINES = 3;
+
+/**
+ * The most room a portrait card takes, with its longest title and a line below
+ * it. For a list that has to know how high its rows are before it draws them.
+ */
+export const tvPosterCardHeight = (width: number, fontSize: number): number =>
+  Math.ceil(
+    width * 1.5 +
+      scaleSize(12) +
+      2 * scaleSize(4) +
+      (DEFAULT_TITLE_LINES + 1) * fontSize * TV_LINE_HEIGHT,
+  );
 
 /**
  * The artwork a card draws. Memoized so focus border and glow changes never
@@ -167,7 +184,7 @@ const TVPosterCardContentComponent: React.FC<
   imageUrlGetter,
   preferEpisodeImage = false,
   overlay,
-  titleLines = 3,
+  titleLines = DEFAULT_TITLE_LINES,
 }) => {
   const api = useAtomValue(apiAtom);
   const { t } = useTranslation();

@@ -19,9 +19,14 @@ jest.mock("expo-router/react-navigation", () => ({
 
 afterEach(() => jest.restoreAllMocks());
 
-const list = (resultKey: string | null, titles: string[]) => (
+const list = (
+  resultKey: string | null,
+  titles: string[],
+  opensFurtherDown = false,
+) => (
   <ResultsFlashList
     resultKey={resultKey}
+    opensFurtherDown={opensFurtherDown}
     data={titles}
     keyExtractor={(title) => title}
     renderItem={({ item }) => <Text>{item}</Text>}
@@ -87,6 +92,16 @@ describe.each([
     expect(flashListOffset()).toBe(300);
     await screen.rerender(list("second", ["X", "Y", "Z"]));
 
+    expect(flashListOffset()).toBe(topOffset);
+  });
+
+  test("leaves results that open further down to who sends the list there", async () => {
+    await render(list("first", A_TO_E, true));
+    await scrollFlashList(300);
+    await screen.rerender(list("second", A_TO_E, true));
+    expect(flashListOffset()).toBe(300);
+
+    await screen.rerender(list("third", A_TO_E));
     expect(flashListOffset()).toBe(topOffset);
   });
 

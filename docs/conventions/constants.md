@@ -34,7 +34,7 @@ cadence meant knowing both existed, and nothing would have failed if only one ha
 | `constants/Images.ts` | Server image requests: the detail page logo height, the height of the cast portraits the player compares faces with, and the pixel caps and steps on what is asked for |
 | `constants/TVSizes.ts` | TV poster sizes, gaps, padding, animation timings, how close to the end a growing grid asks for more, where Android TV's top tab bar ends |
 | `constants/TVLaunch.ts` | Android TV launch background color, logo dp size and asset path shared by `plugins/withAndroidTVLaunchBackground.ts` and `components/tv/TVLaunchCover.tsx` |
-| `constants/TVTypography.ts` | TV type scale and the `useScaledTVTypography` hook |
+| `constants/TVTypography.ts` | TV type scale, its line height and the `useScaledTVTypography` hook |
 | `constants/TVSheet.ts` | How TV sheets come in: backdrop fade, slide, the delays before their cards mount and take focus, and the delay before the page takes the focus back |
 | `constants/TVPosterSizes.ts` | TV poster size keys |
 | `constants/TVDetailLayout.ts` | A TV detail page's layout shares of the window: the poster beside the header, the overview's widest, the header's lowest, which the loading skeleton reads too |

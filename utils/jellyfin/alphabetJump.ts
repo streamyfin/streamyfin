@@ -45,6 +45,25 @@ export const alphabetJumpParams = (
 };
 
 /**
+ * The name bounds of everything a list shows before a letter, empty when it
+ * starts with it. How many items they leave is where the letter's first title
+ * stands in the whole list. The two bounds are each other's rest, so this is
+ * the list `alphabetJumpParams` cuts off.
+ */
+export const beforeLetterParams = (
+  letter: string | null,
+  descending: boolean,
+): AlphabetJumpParams => {
+  const { nameStartsWithOrGreater, nameLessThan } = alphabetJumpParams(
+    letter,
+    descending,
+  );
+  if (nameStartsWithOrGreater) return { nameLessThan: nameStartsWithOrGreater };
+  if (nameLessThan) return { nameStartsWithOrGreater: nameLessThan };
+  return {};
+};
+
+/**
  * The entry at an index, held to the ends of the alphabet. An index that is
  * not a number at all (a rail not measured yet, a touch with no position)
  * counts as the first.

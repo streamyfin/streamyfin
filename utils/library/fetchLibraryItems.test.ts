@@ -5,7 +5,7 @@ import { makeItemsServer } from "@/test-utils/itemsServer";
 import { nextStartIndex } from "@/utils/jellyfin/search";
 import { fetchLibraryItems } from "./fetchLibraryItems";
 import type { ItemsRequest } from "./libraryItemsQuery";
-import { isLibraryTabCountQueryKey } from "./libraryTabs";
+import { LIBRARY_TAB_COUNT_KEY } from "./libraryTabs";
 
 const LETTERS = "ABCDEFGHIJKL";
 
@@ -324,6 +324,6 @@ describe("a list whose genres must all match", () => {
     const [ids] = client.getQueryCache().getAll();
     expect(ids.state.data).toEqual(["a", "g"]);
     // The grid must not take the ids for one of its pages.
-    expect(isLibraryTabCountQueryKey(ids.queryKey)).toBe(true);
+    expect(ids.queryKey[2]).toBe(LIBRARY_TAB_COUNT_KEY);
   });
 });

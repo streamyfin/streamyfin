@@ -1,19 +1,13 @@
 import type {
   BaseItemDto,
-  BaseItemDtoQueryResult,
   ItemFilter,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
-import {
-  keepPreviousData,
-  type QueryClient,
-  useInfiniteQuery,
-  useIsFetching,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import type { FlashListRef } from "@shopify/flash-list";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useFocusEffect,
+  useIsFocused,
   useLocalSearchParams,
   useNavigation,
 } from "expo-router";
@@ -28,8 +22,10 @@ import React, {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, View } from "react-native";
+import { toast } from "sonner-native";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { useCardGrid } from "@/components/cards/useCardGrid";
+import { usePlacedCards } from "@/components/cards/usePlacedCards";
 import { CHIP_ROW_HEIGHT } from "@/components/common/ChipRow";
 import { FloatingChips } from "@/components/common/FloatingChips";
 import {
@@ -47,7 +43,6 @@ import { ResetFiltersButton } from "@/components/filters/ResetFiltersButton";
 import { SortButton } from "@/components/filters/SortButton";
 import { Loader } from "@/components/Loader";
 import { AlphabetRail } from "@/components/library/AlphabetRail";
-import { GridRetry } from "@/components/library/GridRetry";
 import { LibraryPlayButtons } from "@/components/library/LibraryPlayButtons";
 import { LibraryTabs } from "@/components/library/LibraryTabs";
 import {
@@ -57,6 +52,8 @@ import {
 import { PlaylistOptionsSheet } from "@/components/music/PlaylistOptionsSheet";
 import { OUTGOING_LIST_OPACITY, TAB_HEIGHT } from "@/constants/Values";
 import useRouter from "@/hooks/useAppRouter";
+import { type GridRequest, useItemsGrid } from "@/hooks/useItemsGrid";
+import { useKeptPlace } from "@/hooks/useKeptPlace";
 import { useLanguageFilters } from "@/hooks/useLanguageFilters";
 import { useLetterJump } from "@/hooks/useLetterJump";
 import {
@@ -67,7 +64,6 @@ import {
 } from "@/hooks/useLibraryFilters";
 import { useLibraryPlayQueue } from "@/hooks/useLibraryPlayQueue";
 import { useLibraryTabs } from "@/hooks/useLibraryTabs";
-import { useOrientation } from "@/hooks/useOrientation";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useQueryFilterOptions } from "@/hooks/useQueryFilterOptions";
 import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
@@ -108,15 +104,13 @@ import {
   yearFilterAtom,
   yearPreferenceAtom,
 } from "@/utils/atoms/filters";
-import { alphabetJumpParams } from "@/utils/jellyfin/alphabetJump";
+import { beforeLetterParams } from "@/utils/jellyfin/alphabetJump";
 import { describeValueShape, isJellyfinId } from "@/utils/jellyfin/itemId";
 import {
   getLanguageFilterLabel,
   withSelectedLanguages,
 } from "@/utils/jellyfin/languageFilters";
-import { nextStartIndex } from "@/utils/jellyfin/search";
 import { supportsNameBounds } from "@/utils/jellyfin/serverVersion";
-import { fetchLibraryItems } from "@/utils/library/fetchLibraryItems";
 import {
   buildLibraryItemsQuery,
   isQueueableLibrary,
@@ -129,7 +123,6 @@ import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import {
   getLibraryTabFilters,
   getLibraryTabQuery,
-  isLibraryTabCountQueryKey,
   libraryTabUsesFilterBar,
 } from "@/utils/library/libraryTabs";
 import {
@@ -141,7 +134,7 @@ import { writeToLog } from "@/utils/log";
 import { retryFailed } from "@/utils/query/retryFailed";
 import { withSelected } from "@/utils/selectedFirst";
 
-/** Items per request of the grid; more load as the list is scrolled. */
+/** Items per request of the grid, which are read as the screen comes near. */
 const PAGE_SIZE = 36;
 
 /**
@@ -149,6 +142,13 @@ const PAGE_SIZE = 36;
  * brings it as its own padding; a tab without one has to leave it itself.
  */
 const LIST_HEADER_GAP = 16;
+/** Nothing is placed yet. */
+const NO_PLACES: NonNullable<ReturnType<typeof useItemsGrid>["shown"]> = {
+  list: "",
+  serial: 0,
+  openAt: 0,
+  places: [],
+};
 
 /**
  * The sort of a page with none saved, until it knows whether it lists a
@@ -251,8 +251,6 @@ const LibraryPage = () => {
   const [, setSubtitleLanguagePreference] = useAtom(
     subtitleLanguagePreferenceAtom,
   );
-
-  const { orientation } = useOrientation();
 
   // Fallback refresh for newly added content when returning to the library
   // (primary path is the LibraryChanged WebSocket event).
@@ -641,10 +639,7 @@ const LibraryPage = () => {
   // Identifies the result set on screen. A change of tab, filters or sort,
   // reset included, has to show its results from the top instead of staying
   // deep in the previous set: ResultsFlashList scrolls there when it changes.
-  const filterSignature = [
-    activeTab,
-    ...filterKey.map((values) => values.join(",")),
-  ].join("|");
+  const filterSignature = JSON.stringify([activeTab, ...filterKey]);
 
   // The alphabet picker. A letter is a place in the list the tab and the
   // filters describe, so another tab, or a list under other filters, opens at
@@ -659,14 +654,6 @@ const LibraryPage = () => {
     serial: jumpSerial,
     jumpTo,
   } = useLetterJump(filterSignature);
-  const jumpParams = useMemo(
-    () =>
-      alphabetJumpParams(
-        jumpLetter,
-        ownFilters?.sortOrder[0] === SortOrderOption.Descending,
-      ),
-    [jumpLetter, ownFilters?.sortOrder],
-  );
 
   // What the filter bar selects. The grid and the Play All / Shuffle queue
   // are both built from it, so they cannot drift apart. Null until the
@@ -700,82 +687,72 @@ const LibraryPage = () => {
     ],
   );
 
-  const fetchItems = useCallback(
-    async ({
-      client,
-      pageParam,
-      signal,
-    }: {
-      client: QueryClient;
-      pageParam: number;
-      signal: AbortSignal;
-    }): Promise<BaseItemDtoQueryResult | null> => {
-      if (!api || !library || !libraryFilter) return null;
+  // The filter bar's part comes from the filter Play All queues from, so the
+  // two cannot drift apart. A collections or playlists tab swaps it, and the
+  // item type, for its own.
+  const listRequest = useMemo((): GridRequest | null => {
+    if (!user?.Id || !library || !libraryFilter) return null;
+    const itemsQuery = buildLibraryItemsQuery(libraryFilter);
+    return {
+      userId: itemsQuery.userId,
+      parentId: itemsQuery.parentId,
+      recursive: itemsQuery.recursive,
+      collapseBoxSetItems: itemsQuery.collapseBoxSetItems,
+      ...getLibraryTabFilters(activeTab, itemsQuery),
+      ...getLibraryTabQuery(activeTab, library, Platform.isTV),
+      limit: PAGE_SIZE,
+      enableImageTypes: ["Primary", "Backdrop", "Banner", "Thumb"],
+      imageTypeLimit: 1,
+      fields: ["PrimaryImageAspectRatio", "SortName"],
+    };
+  }, [user?.Id, library, libraryFilter, activeTab]);
 
-      // The filter bar's part comes from the filter Play All queues from, so
-      // the two cannot drift apart. A collections or playlists tab swaps it,
-      // and the item type, for its own.
-      const itemsQuery = buildLibraryItemsQuery(libraryFilter);
-      return fetchLibraryItems({
-        api,
-        client,
-        signal,
-        request: {
-          userId: itemsQuery.userId,
-          parentId: itemsQuery.parentId,
-          recursive: itemsQuery.recursive,
-          collapseBoxSetItems: itemsQuery.collapseBoxSetItems,
-          ...getLibraryTabFilters(activeTab, itemsQuery),
-          ...getLibraryTabQuery(activeTab, library, Platform.isTV),
-          ...jumpParams,
-          limit: PAGE_SIZE,
-          startIndex: pageParam,
-          enableImageTypes: ["Primary", "Backdrop", "Banner", "Thumb"],
-          imageTypeLimit: 1,
-          fields: ["PrimaryImageAspectRatio", "SortName"],
-        },
-        // The language filters are part of the filter bar: off the items tab
-        // they apply as little as its genres do.
-        options: hasFilterBar
-          ? libraryLanguageOptions(libraryFilter)
-          : undefined,
-      });
-    },
-    [api, library, libraryFilter, activeTab, hasFilterBar, jumpParams],
-  );
-
-  const itemsQueryKey = [
-    "library-items",
-    libraryId,
-    activeTab,
-    ...filterKey,
-    jumpParams,
-    // Which sort key goes to the server can depend on its version.
-    serverVersion,
-  ];
-  const pagination = useInfiniteQuery({
-    queryKey: itemsQueryKey,
-    queryFn: fetchItems,
-    // A jump moves within the list already on screen, so that list stays up
-    // until the new page lands. Falling back to the loader would unmount the
-    // page, and on TV take the focus off the letter that was just pressed.
-    placeholderData: jumpLetter ? keepPreviousData : undefined,
-    getNextPageParam: (_lastPage, pages) => nextStartIndex(pages),
-    initialPageParam: 0,
-    enabled: !!api && !!user?.Id && !!library && !!libraryFilter,
+  // The grid is as long as the list, and a letter is a place in it.
+  const itemsGrid = useItemsGrid({
+    queryKey: [
+      "library-items",
+      libraryId,
+      activeTab,
+      ...filterKey,
+      // Which sort key goes to the server can depend on its version.
+      serverVersion,
+    ],
+    request: listRequest,
+    // The language filters are part of the filter bar: off the items tab they
+    // apply as little as its genres do.
+    options:
+      hasFilterBar && libraryFilter
+        ? libraryLanguageOptions(libraryFilter)
+        : undefined,
+    jump: jumpLetter
+      ? {
+          before: beforeLetterParams(
+            jumpLetter,
+            ownFilters?.sortOrder[0] === SortOrderOption.Descending,
+          ),
+          serial: jumpSerial,
+        }
+      : null,
   });
-  const {
-    data,
-    fetchNextPage,
-    hasNextPage,
-    isFetchNextPageError,
-    isLoading,
-    isPlaceholderData,
-  } = pagination;
+  const shown = itemsGrid.shown ?? NO_PLACES;
+  // On TV the grid has a button for it. A phone tells when the grid is there to
+  // be seen, and takes it back once nothing is missing. The message leaves by
+  // itself before that, as any other does: scrolling on asks again too.
+  const isFocused = useIsFocused();
+  useEffect(() => {
+    if (Platform.isTV || !itemsGrid.failedAt || !isFocused) return;
+    toast.error(t("common.something_went_wrong"), {
+      id: "library-grid",
+      action: { label: t("home.retry"), onClick: itemsGrid.retry },
+    });
+    return () => {
+      toast.dismiss("library-grid");
+    };
+  }, [itemsGrid.failedAt, isFocused]);
   // Set when nothing was ever loaded and nothing is loading. The tab counts sit
   // under the key of the list, and wait for the server's version.
   const retryLoad =
-    !data && !isLoading
+    !itemsGrid.shown && !itemsGrid.isLoading
       ? () =>
           retryFailed(queryClient, [
             ["library", libraryId],
@@ -784,27 +761,6 @@ const LibraryPage = () => {
             ["jellyfin", "serverInfo"],
           ])
       : undefined;
-
-  // A list of this library on its way for the first time. With a letter
-  // chosen and a list still on screen that is a jump landing, and the list
-  // being left is dimmed until then. A tab loading for the first time is not:
-  // it has no list to dim, only its loader. The tab counts share the key
-  // prefix and are no list at all.
-  const isFirstFetch =
-    useIsFetching({
-      queryKey: ["library-items", libraryId],
-      predicate: (query) =>
-        query.state.data === undefined &&
-        !isLibraryTabCountQueryKey(query.queryKey),
-    }) > 0;
-  const isJumpLanding = jumpLetter !== null && isFirstFetch;
-
-  const flatData = useMemo(() => {
-    return (
-      (data?.pages.flatMap((p) => p?.Items).filter(Boolean) as BaseItemDto[]) ||
-      []
-    );
-  }, [data]);
 
   // A playlist normally opens the music playlist screen, which plays its
   // entries through the music player. The ones listed under a library hold that
@@ -822,14 +778,19 @@ const LibraryPage = () => {
   // A playlist page can edit its playlist, as the music screen does.
   const removePlaylistVideo = useRemovePlaylistVideo(libraryId);
 
+  const phoneItems = useMemo(
+    () => (Platform.isTV ? [] : shown.places.filter((item) => !!item)),
+    [shown.places],
+  );
   const grid = useCardGrid({
-    items: Platform.isTV ? [] : flatData,
+    items: phoneItems,
     columns: nrOfCols,
     enableActionSheet: true,
     onRemoveFromPlaylist:
       isPlaylistPage && !Platform.isTV ? removePlaylistVideo : undefined,
     onPressItem: activeTab === "playlists" ? openPlaylistAsGrid : undefined,
   });
+  const placedCards = usePlacedCards(grid, nrOfCols, shown, filterSignature);
 
   const generalFilters = useFilterOptions();
   // The two language filters, described once for the mobile chips and the TV
@@ -1023,6 +984,21 @@ const LibraryPage = () => {
 
   const insets = useSafeAreaInsets();
   const headerHeight = useHeaderHeight();
+  // Only iOS draws the header over the list. The tabs float over it anywhere.
+  const headerOverList = Platform.OS === "ios" ? headerHeight : 0;
+  const listRef = useRef<FlashListRef<(typeof placedCards.data)[number]>>(null);
+  const keptPlace = useKeptPlace({
+    listRef,
+    isMeasured: placedCards.isMeasured,
+    destination: {
+      list: filterSignature,
+      serial: shown.serial,
+      place: shown.openAt,
+    },
+    columns: nrOfCols,
+    rowGap: grid.rowGap,
+    coveredTop: headerOverList + (hasTabs ? CHIP_ROW_HEIGHT : 0),
+  });
   // The tabs and the filter bar, which the letter rail has to start below.
   const [listHeaderHeight, setListHeaderHeight] = useState(0);
 
@@ -1032,7 +1008,7 @@ const LibraryPage = () => {
   // containers, which no player opens one after another.
   const canQueue =
     hasFilterBar && !!library && isQueueableLibrary(library.CollectionType);
-  const isEmpty = flatData.length === 0;
+  const isEmpty = shown.places.length === 0;
   const [playlistOptionsOpen, setPlaylistOptionsOpen] = useState(false);
   // The header has one right-hand slot, so everything that goes there is set
   // in one place. A show library gets Upcoming and is never queueable, so the
@@ -1095,7 +1071,8 @@ const LibraryPage = () => {
 
   const isReady = !isLibraryLoading && !!ownFilters;
 
-  const posterOpacity = isJumpLanding ? OUTGOING_LIST_OPACITY : 1;
+  // The list a letter leaves is dimmed until the one it leads to is there.
+  const posterOpacity = itemsGrid.isJumping ? OUTGOING_LIST_OPACITY : 1;
   if (Platform.isTV) {
     return (
       <TVLibraryContent
@@ -1106,10 +1083,8 @@ const LibraryPage = () => {
         fromSeeAll={fromSeeAll}
         ready={isReady}
         tabState={tabState}
-        flatData={flatData}
-        pagination={pagination}
+        itemsGrid={itemsGrid}
         retryLoad={retryLoad}
-        resultKey={JSON.stringify([...itemsQueryKey, jumpSerial])}
         retryKey={`${libraryId}|${filterSignature}|${jumpSerial}`}
         filters={{
           genres: [selectedGenres, setGenres],
@@ -1152,18 +1127,18 @@ const LibraryPage = () => {
         }
       >
         <ResultsFlashList
-          // A jump keeps the titles being left up until the new ones land.
-          resultKey={
-            isPlaceholderData || !isReady
-              ? null
-              : `${filterSignature}|${jumpSerial}`
-          }
+          ref={listRef}
+          key={placedCards.listKey}
+          resultKey={isReady ? `${filterSignature}|${shown.serial}` : null}
+          // `useKeptPlace` sends it there.
+          opensFurtherDown={shown.openAt >= nrOfCols}
+          onLoad={placedCards.onLoad}
           style={{ opacity: posterOpacity }}
           ListEmptyComponent={
             <View className='flex flex-col items-center justify-center h-full'>
               {/* Without its own filters the query has not started, which is not
                   an empty library. */}
-              {isLoading || !isReady ? (
+              {itemsGrid.isLoading || !isReady ? (
                 <Loader />
               ) : retryLoad ? (
                 <LoadError onRetry={retryLoad} />
@@ -1176,26 +1151,15 @@ const LibraryPage = () => {
           }
           contentInsetAdjustmentBehavior='automatic'
           scrollIndicatorInsets={{ top: hasTabs ? CHIP_ROW_HEIGHT : 0 }}
-          data={grid.data}
-          renderItem={grid.renderItem}
-          extraData={[orientation, nrOfCols]}
-          keyExtractor={grid.keyExtractor}
+          data={placedCards.data}
+          renderItem={placedCards.renderItem}
+          keyExtractor={placedCards.keyExtractor}
           numColumns={nrOfCols}
-          onEndReached={() => {
-            if (hasNextPage) {
-              fetchNextPage();
-            }
+          onViewableItemsChanged={(info) => {
+            // Until then it is not where the user went.
+            if (placedCards.isMeasured) itemsGrid.onViewableItemsChanged(info);
           }}
-          onEndReachedThreshold={1}
-          ListFooterComponent={
-            isFetchNextPageError ? (
-              <GridRetry
-                // Read here only: the page is drawn again for whatever it reads.
-                isRetrying={pagination.isFetchingNextPage}
-                onRetry={() => void fetchNextPage({ cancelRefetch: false })}
-              />
-            ) : undefined
-          }
+          {...keptPlace}
           ListHeaderComponent={
             isReady ? (
               <View
@@ -1214,13 +1178,10 @@ const LibraryPage = () => {
             ) : null
           }
           contentContainerStyle={{
-            paddingBottom: 24,
+            paddingBottom: 24 - grid.rowGap + placedCards.roomBelow,
             paddingLeft: insets.left,
             paddingRight: insets.right,
           }}
-          ItemSeparatorComponent={() => (
-            <View style={{ height: grid.rowGap }} />
-          )}
         />
       </FloatingChips>
       {isReady && canJumpToLetter && (
@@ -1231,7 +1192,7 @@ const LibraryPage = () => {
           // a floating tab bar. On Android the screen ends where they begin,
           // and clearing them again there left the rail centred too high.
           style={{
-            top: Platform.OS === "ios" ? headerHeight : 0,
+            top: headerOverList,
             bottom: Platform.OS === "ios" ? TAB_HEIGHT + insets.bottom : 0,
             right: insets.right,
           }}

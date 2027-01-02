@@ -2,6 +2,7 @@ import {
   ALPHABET,
   type AlphabetJumpParams,
   alphabetJumpParams,
+  beforeLetterParams,
   letterAtOffset,
   railMarginToClear,
 } from "./alphabetJump";
@@ -37,6 +38,32 @@ const getItems = (
 const leads = (items: { sortName: string }[]) => [
   ...new Set(items.map((item) => item.sortName[0])),
 ];
+
+describe("beforeLetterParams", () => {
+  const all = (params: AlphabetJumpParams, descending: boolean) => {
+    const items: ReturnType<typeof getItems> = [];
+    for (let startIndex = 0; ; startIndex += PAGE_SIZE) {
+      const page = getItems(params, { descending, startIndex });
+      if (page.length === 0) return items;
+      items.push(...page);
+    }
+  };
+
+  test.each([
+    ["A to Z", false],
+    ["Z to A", true],
+  ])("leaves out exactly what a jump lists, %s", (_order, descending) => {
+    const whole = all({}, descending);
+    for (const letter of ALPHABET) {
+      const bounds = beforeLetterParams(letter, descending);
+      // No bounds stand for nothing, not for everything.
+      const before =
+        Object.keys(bounds).length > 0 ? all(bounds, descending) : [];
+      const from = all(alphabetJumpParams(letter, descending), descending);
+      expect([...before, ...from]).toEqual(whole);
+    }
+  });
+});
 
 describe("alphabetJumpParams", () => {
   test("jumping to M in a 2000 item library lands on the M titles", () => {
