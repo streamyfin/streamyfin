@@ -31,6 +31,7 @@ import {
   useRemoteSubtitles,
 } from "@/hooks/useRemoteSubtitles";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
+import { useTVSheetEndsWithOpener } from "@/hooks/useTVSheetEndsWithOpener";
 import { useSettings } from "@/utils/atoms/settings";
 import { tvSubtitleModalAtom } from "@/utils/atoms/tvSubtitleModal";
 import { deferToMicrotask } from "@/utils/deferToMicrotask";
@@ -667,6 +668,8 @@ export default function TVSubtitleModal() {
     handleClose();
     return true;
   }, [handleClose]);
+
+  useTVSheetEndsWithOpener();
 
   const handleLanguageSelect = useCallback(
     (code: string) => {

@@ -1,10 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  type Ref,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import { Alert } from "react-native";
 import { type SharedValue, useSharedValue } from "react-native-reanimated";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
 import { useTVEventHandler } from "@/hooks/useTVEventHandler";
 import i18n from "@/i18n";
 import { useSettings } from "@/utils/atoms/settings";
+import { markStillWatchingInput } from "@/utils/stillWatching";
 
 interface UseRemoteControlProps {
   showControls: boolean;
@@ -15,6 +23,8 @@ interface UseRemoteControlProps {
   onBack?: () => void;
   /** Callback to hide controls (called on back press when controls are visible) */
   onHideControls?: () => void;
+  /** Filled with what a Menu press does when the Apple TV's video view takes it */
+  menuPressRef?: Ref<() => void>;
   /** Title of the video being played (shown in exit confirmation) */
   videoTitle?: string;
   /** Whether the progress bar currently has focus */
@@ -71,6 +81,7 @@ export function useRemoteControl({
   disableSeeking = false,
   onBack,
   onHideControls,
+  menuPressRef,
   videoTitle,
   isProgressBarFocused,
   onSeekLeft,
@@ -134,52 +145,72 @@ export function useRemoteControl({
     onLongSeekStopRef.current?.();
   }, [disableSeeking]);
 
-  // BackHandler owns player exit: Android TV sends hardware back here, and
-  // react-native-tvos maps the Apple TV menu button to the same API.
+  /** Leaves the player, through "Stop playback?" when the viewer wants it. */
+  const requestExit = useCallback(() => {
+    if (!onBackRef.current) return;
+    // Signal Controls that exit is imminent (pauses countdown, sets guard)
+    onWillExitRef.current?.();
+
+    if (!confirmBeforeStoppingRef.current) {
+      onBackRef.current();
+      return;
+    }
+
+    Alert.alert(
+      i18n.t("player.stopPlayback"),
+      videoTitleRef.current
+        ? i18n.t("player.stopPlayingTitle", {
+            title: videoTitleRef.current,
+          })
+        : i18n.t("player.stopPlayingConfirm"),
+      [
+        {
+          text: i18n.t("common.cancel"),
+          style: "cancel",
+          onPress: () => onCancelExitRef.current?.(),
+        },
+        {
+          text: i18n.t("common.stop"),
+          style: "destructive",
+          onPress: onBackRef.current,
+        },
+      ],
+    );
+  }, []);
+
+  // BackHandler owns player exit: Android TV sends hardware back here. On Apple
+  // TV, Menu comes here only when no page is under the player: UIKit takes it
+  // otherwise, and closes the player.
   useTVBackPress(() => {
+    markStillWatchingInput();
     if (showControlsRef.current && onHideControlsRef.current) {
       // Controls are visible, so the first back press only hides them.
       onHideControlsRef.current();
       return true;
     }
-    if (onBackRef.current) {
-      // Signal Controls that exit is imminent (pauses countdown, sets guard)
-      onWillExitRef.current?.();
+    if (!onBackRef.current) return false;
+    requestExit();
+    return true;
+  }, [requestExit]);
 
-      if (!confirmBeforeStoppingRef.current) {
-        onBackRef.current();
-        return true;
-      }
-
-      // Controls are hidden, so confirm before leaving playback.
-      Alert.alert(
-        i18n.t("player.stopPlayback"),
-        videoTitleRef.current
-          ? i18n.t("player.stopPlayingTitle", {
-              title: videoTitleRef.current,
-            })
-          : i18n.t("player.stopPlayingConfirm"),
-        [
-          {
-            text: i18n.t("common.cancel"),
-            style: "cancel",
-            onPress: () => onCancelExitRef.current?.(),
-          },
-          {
-            text: i18n.t("common.stop"),
-            style: "destructive",
-            onPress: onBackRef.current,
-          },
-        ],
-      );
-      return true;
-    }
-    return false;
-  }, []);
+  // Only hides: the controls may have timed out while the press was on its way,
+  // and leaving is then the next one's to ask.
+  useImperativeHandle(
+    menuPressRef,
+    () => () => {
+      markStillWatchingInput();
+      onHideControlsRef.current?.();
+    },
+    [],
+  );
 
   // TV remote control handling (no-op on non-TV platforms)
   useTVEventHandler((evt) => {
     if (!evt) return;
+    // Focus moves come here too, those the app makes included.
+    if (evt.eventType !== "focus" && evt.eventType !== "blur") {
+      markStillWatchingInput();
+    }
 
     // Back/menu is handled by useTVBackPress above. Keep this handler focused
     // on remote-control events like play/pause, D-pad, and long seek.
@@ -291,6 +322,7 @@ export function useRemoteControl({
   });
 
   return {
+    requestExit,
     remoteScrubProgress,
     isRemoteScrubbing,
     showRemoteBubble,

@@ -50,13 +50,8 @@ import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
 import { sourceListingSubtitle } from "@/utils/jellyfin/subtitleUtils";
 import { SEGMENT_SKIP_KEY, useSegments } from "@/utils/segments";
 import {
-  decideStillWatchingOnce,
-  isStillWatchingDueAtEnd,
   markStillWatchingInput,
-  peekStillWatchingDecision,
-  previewStillWatchingDecision,
   recordStillWatchingAutoplay,
-  releaseStillWatchingDecision,
   resetStillWatchingSession,
 } from "@/utils/stillWatching";
 import { ticksToMs } from "@/utils/time";
@@ -71,6 +66,7 @@ import { GestureOverlay } from "./GestureOverlay";
 import { HeaderControls } from "./HeaderControls";
 import { useChapterNavigation } from "./hooks/useChapterNavigation";
 import { useRemoteControl } from "./hooks/useRemoteControl";
+import { useStillWatchingPrompt } from "./hooks/useStillWatchingPrompt";
 import { useVideoNavigation } from "./hooks/useVideoNavigation";
 import { useVideoSlider } from "./hooks/useVideoSlider";
 import { useVideoTime } from "./hooks/useVideoTime";
@@ -185,9 +181,6 @@ export const Controls: FC<Props> = ({
   const [episodeView, setEpisodeView] = useState(false);
   const [showAudioSlider, setShowAudioSlider] = useState(false);
   const [showSubtitleScale, setShowSubtitleScale] = useState(false);
-  // The "Still watching?" prompt itself waits for the end, so it never covers a video that is
-  // still playing.
-  const [stillWatchingVisible, setStillWatchingVisible] = useState(false);
 
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const { previousItem, nextItem } = usePlaybackManager({
@@ -502,80 +495,25 @@ export const Controls: FC<Props> = ({
     [item.Chapters, maxMs],
   );
 
-  const autoPlayWanted = !!nextItem && settings.autoPlayNextEpisode !== false;
-  // An end the player reported is in the window wherever the last position fell.
-  const inCountdownWindow =
-    hasEnded || remainingTime < NEXT_EPISODE_COUNTDOWN_MS;
-
-  // Autoplay would run at EOF but the session is long enough to ask "Still
-  // watching?" there instead, with playback paused — mirroring the native
-  // player's stillWatchingRequired flow.
-  //
-  // An autoplay records the episode synchronously while currentTime and
-  // remainingTime still hold the outgoing episode's near-zero values (the
-  // next item loads async), so "at EOF" alone would fire the prompt over the
-  // incoming episode. Only a progress tick from mid-playback of the episode
-  // itself arms the trigger, and every navigation disarms it.
-  const stillWatchingArmedRef = useRef(false);
-  // Set by every navigation, until the next item is in: the episode it leaves
-  // has nothing left to ask.
-  const hasLeftItemRef = useRef(false);
-  // Decided once the credits or the countdown window start, so time passing
-  // can't swap Skip Credits, the countdown and the prompt around under the
-  // viewer; an input can only cancel a due prompt, as the idle rule needs. The decision lives
-  // with the session, not this component, so a track change that remounts
-  // the player keeps it. Taken without the autoplay gate, so a next item that
-  // resolves late still gets the prompt.
-  // Read the shared values, not the remainingTime state above: the decision
-  // window opens at outro entry, which can sit minutes before the tail, and
-  // there the gated feed would still hold the stale position from mount.
-  const isDueNow = () =>
-    isStillWatchingDueAtEnd({
-      preset: settings.stillWatchingPreset,
-      remainingMs: hasEnded ? 0 : max.get() - progress.get(),
-      playbackRate: playbackSpeed,
-      tracksInput: true,
-    });
-  const inDecisionWindow = showSkipOutroButton || inCountdownWindow;
-  // Armed: a tick from this episode's own playback has been seen, not the 0/0
-  // a freshly mounted item starts from. Unarmed, a decision already taken for
-  // this episode (before a remount, such as a track change) still holds the
-  // countdown back, but nothing is decided or released on placeholder values,
-  // and only an armed player shows the prompt. An end the player reported arms
-  // it too: back from picture in picture, no tick follows, and no decision yet
-  // is not a decision to go on.
-  const stillWatchingArmed =
-    stillWatchingArmedRef.current || (hasEnded && !hasLeftItemRef.current);
-  // Only read here: React may run a render and throw it away, and the
-  // decision is shared with the native player and with the next mount. The
-  // effect below takes it, for the render that was kept.
-  const stillWatchingDue =
-    !inDecisionWindow || !item.Id
-      ? false
-      : stillWatchingArmed
-        ? previewStillWatchingDecision(item.Id, isDueNow)
-        : (peekStillWatchingDecision(item.Id) ?? false);
-  const stillWatchingRequired = autoPlayWanted && stillWatchingDue;
-
-  // After every render, on purpose: the window, the arming and the inputs
-  // that can make a "due" decision stale all move between two of them.
-  useEffect(() => {
-    if (!stillWatchingArmed || hasLeftItemRef.current || !item.Id) return;
-    if (inDecisionWindow) {
-      decideStillWatchingOnce(item.Id, isDueNow);
-    } else {
-      // Leaving the window (a seek back) lets go, so the end is judged again.
-      releaseStillWatchingDecision(item.Id);
-    }
+  const {
+    stillWatchingVisible,
+    inCountdownWindow,
+    holdsAutoplay,
+    willShowNextEpisode,
+    disarmStillWatching,
+  } = useStillWatchingPrompt({
+    item,
+    nextItem,
+    progress,
+    max,
+    maxMs,
+    currentTime,
+    remainingTime,
+    isOutroActive: showSkipOutroButton,
+    hasEnded,
+    playbackSpeed,
+    pause,
   });
-
-  // Whether the "Next Episode" countdown can be rendered at all. The Skip
-  // Credits button yields to it only when this is true; if autoplay is
-  // disabled or the prompt is due, Skip Credits must stay available. A shown
-  // prompt keeps it away even after a touch makes the prompt no longer due,
-  // or the countdown would auto-advance under an unanswered prompt.
-  const willShowNextEpisode =
-    autoPlayWanted && !stillWatchingRequired && !stillWatchingVisible;
 
   // Credits segment metadata (hasContentAfterCredits) can be wrong, so this
   // path only swaps Skip Credits for a manually-tappable Next Episode button
@@ -595,57 +533,6 @@ export const Controls: FC<Props> = ({
   // which stops moving while playback does.
   const autoAdvanceNextEpisode = showNextEpisodeFromRemainingTime;
 
-  // Reset whenever the item changes. direct-player remounts Controls on an
-  // episode switch today, so this mostly covers the mount itself.
-  useEffect(() => {
-    stillWatchingArmedRef.current = false;
-    hasLeftItemRef.current = false;
-    setStillWatchingVisible(false);
-  }, [item.Id]);
-
-  useEffect(() => {
-    if (stillWatchingVisible) return;
-    // Nothing plays any more, however far from the end the last position was.
-    if (hasEnded) {
-      if (!stillWatchingRequired || hasLeftItemRef.current) return;
-      setStillWatchingVisible(true);
-      pause();
-      return;
-    }
-    if (maxMs <= 0) return;
-    if (
-      currentTime > 0 &&
-      remainingTime > CONTROLS_CONSTANTS.STILL_WATCHING_EOF_WINDOW_MS
-    ) {
-      stillWatchingArmedRef.current = true;
-      hasLeftItemRef.current = false;
-      return;
-    }
-    if (
-      stillWatchingRequired &&
-      // Or a real tick (not the 0/0 placeholder) after a remount inside the
-      // last moments, where arming can't happen: the known decision held the
-      // countdown back, so the prompt must come or the episode just stops.
-      (stillWatchingArmedRef.current ||
-        (currentTime > 0 &&
-          !!item.Id &&
-          peekStillWatchingDecision(item.Id) === true)) &&
-      remainingTime <= CONTROLS_CONSTANTS.STILL_WATCHING_EOF_WINDOW_MS
-    ) {
-      setStillWatchingVisible(true);
-      pause();
-    }
-  }, [
-    stillWatchingVisible,
-    stillWatchingRequired,
-    hasEnded,
-    maxMs,
-    currentTime,
-    remainingTime,
-    pause,
-    item.Id,
-  ]);
-
   // goToItemCommon's `item` is the one it goes to; this one is playing.
   const playingItem = item;
 
@@ -654,8 +541,7 @@ export const Controls: FC<Props> = ({
       if (!item || !settings) {
         return;
       }
-      stillWatchingArmedRef.current = false;
-      hasLeftItemRef.current = true;
+      disarmStillWatching();
       lightHapticFeedback();
       // What plays now, as the player and its menus resolve it: a download
       // opens with no track in its route and plays the ones its record names.
@@ -756,19 +642,11 @@ export const Controls: FC<Props> = ({
         return;
       }
 
-      // A due or unanswered prompt holds autoplay, whoever asks for it; a tap
-      // on the shown prompt can make it no longer due.
-      if (stillWatchingRequired || stillWatchingVisible) return;
+      if (holdsAutoplay) return;
       recordStillWatchingAutoplay();
       goToItemCommon(nextItem, true);
     },
-    [
-      nextItem,
-      goToItemCommon,
-      goToItemByUser,
-      stillWatchingRequired,
-      stillWatchingVisible,
-    ],
+    [nextItem, goToItemCommon, goToItemByUser, holdsAutoplay],
   );
 
   // Add a memoized handler for autoplay next episode

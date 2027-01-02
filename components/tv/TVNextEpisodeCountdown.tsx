@@ -1,7 +1,7 @@
 import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { BlurView } from "expo-blur";
-import { type FC, memo, useEffect, useMemo, useRef } from "react";
+import { type FC, memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Pressable,
@@ -77,6 +77,9 @@ export const TVNextEpisodeCountdown: FC<TVNextEpisodeCountdownProps> = memo(
       });
 
     onFinishRef.current = onFinish;
+    // The animation keeps the function it started with, and eight seconds are
+    // long enough for a sheet to open: this one asks for the latest.
+    const finish = useCallback(() => onFinishRef.current(), []);
 
     const imageUrl = getItemImageUrl(api, nextItem, "primary", {
       width: scaleSize(180),
@@ -104,7 +107,7 @@ export const TVNextEpisodeCountdown: FC<TVNextEpisodeCountdownProps> = memo(
         { duration: remainingDuration, easing: Easing.linear },
         (finished) => {
           if (finished && !cancelled.value) {
-            runOnJS(onFinishRef.current)();
+            runOnJS(finish)();
           }
         },
       );
@@ -114,7 +117,7 @@ export const TVNextEpisodeCountdown: FC<TVNextEpisodeCountdownProps> = memo(
         cancelled.value = true;
         cancelAnimation(progress);
       };
-    }, [isPlaying, progress, cancelled]);
+    }, [isPlaying, progress, cancelled, finish]);
 
     const progressStyle = useAnimatedStyle(() => ({
       width: `${progress.value * 100}%`,

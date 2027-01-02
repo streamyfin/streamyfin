@@ -105,24 +105,6 @@ const LOCKED_WITH: Partial<Record<SettingKey, SettingKey>> = {
 };
 
 /**
- * What the TV's classic player does not read: it plays the next episode
- * whatever they say. Their rows wait on the native player there; the day the
- * classic one reads them, this goes.
- */
-const TV_NATIVE_PLAYER_ONLY: ReadonlySet<SettingKey> = new Set<SettingKey>([
-  "autoPlayNextEpisode",
-  "stillWatchingPreset",
-]);
-
-const waitsOnNativePlayer = (
-  key: SettingKey,
-  { platform, player }: RowContext,
-): boolean =>
-  TV_NATIVE_PLAYER_ONLY.has(key) &&
-  (platform === "tvos" || platform === "androidtv") &&
-  player !== "native";
-
-/**
  * A key the app resolves itself when unset, or set outside what the platform
  * offers: videoPlayer follows the platform's player (getActiveVideoPlayer), and
  * its row names the one that plays, as the old picker did. searchEngine is the
@@ -310,16 +292,13 @@ export const resolveRow = <K extends SettingKey>(
     (context.plugin?.[key]?.locked === true ||
       (lockedWith !== undefined &&
         context.plugin?.[lockedWith]?.locked === true));
-  const needsNativePlayer = waitsOnNativePlayer(key, context);
   const waitingOn = waitedOn(entry.enabledWhen, context);
-  const waiting = needsNativePlayer || waitingOn !== undefined;
+  const waiting = waitingOn !== undefined;
   const disabledReason = locked
     ? DISABLED_BY_ADMIN
-    : needsNativePlayer
-      ? "home.settings.disabled_reasons.needs_native_player"
-      : waitingOn
-        ? (disabledReasonFor(waitingOn) ?? null)
-        : null;
+    : waitingOn
+      ? (disabledReasonFor(waitingOn) ?? null)
+      : null;
 
   const control = variant?.control ?? entry.control;
   const value = context.settings[key];

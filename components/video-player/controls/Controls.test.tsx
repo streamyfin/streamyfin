@@ -10,17 +10,33 @@ import {
   waitFor,
   within,
 } from "@testing-library/react-native";
-import { Platform } from "react-native";
+import { Provider } from "jotai";
+import { type ReactNode, useEffect } from "react";
+import { Alert, AppState, Platform } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import { Controls } from "@/components/video-player/controls/Controls";
 import { Controls as TVControls } from "@/components/video-player/controls/Controls.tv";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import type { TVRemoteKeyEvent } from "@/hooks/useTVEventHandler";
+import type { DownloadedItem } from "@/providers/Downloads/types";
 import { clearMmkv } from "@/test-utils/mmkv";
-import { JotaiQueryWrapper } from "@/test-utils/queryWrapper";
+import { JotaiQueryWrapper, QueryWrapper } from "@/test-utils/queryWrapper";
 import { makeSharedValue } from "@/test-utils/reanimated";
+import { pressTVBack } from "@/test-utils/tvBackPress";
+import {
+  defaultValues,
+  type Settings,
+  settingsAtom,
+} from "@/utils/atoms/settings";
+import { tvOptionModalAtom } from "@/utils/atoms/tvOptionModal";
 import { tvSubtitleModalAtom } from "@/utils/atoms/tvSubtitleModal";
 import { rememberSeriesTrack } from "@/utils/seriesTrackMemory";
+import {
+  isStillWatchingDueAtEnd,
+  markStillWatchingInput,
+  recordStillWatchingAutoplay,
+  resetStillWatchingSession,
+} from "@/utils/stillWatching";
 import { store } from "@/utils/store";
 
 let mockParams: Record<string, string> = {};
@@ -28,6 +44,35 @@ let mockParams: Record<string, string> = {};
 let mockIsFocused = true;
 let mockRemote: (event: TVRemoteKeyEvent) => void = () => undefined;
 const mockSetParams = jest.fn();
+const mockReplace = jest.fn();
+const mockPush = jest.fn();
+const mockBack = jest.fn();
+/** Whether an animation is over as soon as it starts: the TV's countdown is one. */
+let mockAnimationsFinish = false;
+/** Ends the last animation started, as its time running out does. */
+let mockEndAnimation: () => void = () => {};
+/**
+ * The end of an animation runs on the UI thread, on copies made as it starts:
+ * a ref it reads there still holds what it held then.
+ */
+const mockOnTheUIThread = (onEnd: (finished: boolean) => void) => {
+  const { __closure } = onEnd as unknown as { __closure: object };
+  const copies = Object.values(__closure)
+    .filter((held) => held && typeof held === "object" && "current" in held)
+    .map((ref) => ({ ref, current: ref.current }));
+  return () => {
+    const live = copies.map(({ ref }) => ref.current);
+    for (const { ref, current } of copies) ref.current = current;
+    onEnd(true);
+    copies.forEach(({ ref }, index) => {
+      ref.current = live[index];
+    });
+  };
+};
+/** Whether useAppRouter drops a push: the last one has not come back yet. */
+let mockPushLocked = false;
+const mockHoldInactivity = jest.fn();
+const mockCountInactivity = jest.fn();
 let mockNextItem: BaseItemDto | null = null;
 let mockHeaderProps: any = null;
 let mockOffline = true;
@@ -47,10 +92,18 @@ jest.mock(
   "react-native-safe-area-context",
   () => jest.requireActual("react-native-safe-area-context/jest/mock").default,
 );
-jest.mock(
-  "react-native-reanimated",
-  () => jest.requireActual("@/test-utils/reanimated").reanimatedModule,
-);
+jest.mock("react-native-reanimated", () => ({
+  ...jest.requireActual("@/test-utils/reanimated").reanimatedModule,
+  withTiming: (
+    toValue: unknown,
+    _config: unknown,
+    onEnd?: (finished: boolean) => void,
+  ) => {
+    if (onEnd) mockEndAnimation = mockOnTheUIThread(onEnd);
+    if (mockAnimationsFinish) onEnd?.(true);
+    return toValue;
+  },
+}));
 jest.mock(
   "@/providers/JellyfinProvider",
   () =>
@@ -92,9 +145,19 @@ jest.mock("@/hooks/useAppRouter", () => ({
   __esModule: true,
   default: () => ({
     setParams: mockSetParams,
-    replace: jest.fn(),
-    push: jest.fn(),
-    back: jest.fn(),
+    replace: mockReplace,
+    push: (href: string) => {
+      if (mockPushLocked) return false;
+      mockPush(href);
+      return true;
+    },
+    back: mockBack,
+  }),
+}));
+jest.mock("@/providers/InactivityProvider", () => ({
+  useInactivity: () => ({
+    pauseInactivityTimer: mockHoldInactivity,
+    resumeInactivityTimer: mockCountInactivity,
   }),
 }));
 jest.mock("@/providers/OfflineModeProvider", () => ({
@@ -249,6 +312,8 @@ const advanceFrom = async (
 
 beforeEach(() => {
   mockIsFocused = true;
+  mockAnimationsFinish = false;
+  mockPushLocked = false;
   mockOffline = true;
   mockDownloadedItem = null;
   mockDownloads = {};
@@ -787,5 +852,710 @@ describe("Controls, moving to the next episode", () => {
         }),
       );
     });
+  });
+});
+
+describe("at the end of an episode", () => {
+  const RUNTIME_MS = 1_440_000;
+  const CREDITS_MS = 1_380_000;
+  const MINUTE = 60_000;
+  const pause = jest.fn();
+  const togglePlay = jest.fn();
+  /** What the page reads before it lets anything resume playback. */
+  const isAskingRef: { current: boolean | null } = { current: null };
+  const setShowControls = jest.fn();
+  const seek = jest.fn();
+
+  /**
+   * The navigator around the player: its own effect says "focus", after the
+   * player's, and useAppRouter drops a push until then.
+   */
+  const Navigator = ({ children }: { children: ReactNode }) => {
+    const isFocused = mockIsFocused;
+    // biome-ignore lint/correctness/useExhaustiveDependencies(isFocused): runs again when the focus changes
+    useEffect(() => {
+      mockPushLocked = !isFocused;
+    }, [isFocused]);
+    return <Provider store={store}>{children}</Provider>;
+  };
+
+  const start = async (
+    Player: typeof Controls | typeof TVControls,
+    settings: Partial<Settings> = {},
+    showControls = true,
+    creditsEndMs = RUNTIME_MS,
+    playbackSpeed = 1,
+    item = episode("ep1"),
+    openedAtMs = MINUTE,
+  ) => {
+    store.set(settingsAtom, { ...defaultValues, ...settings });
+    const progress = makeSharedValue(0);
+    const props = {
+      item,
+      mediaSource: { ...release("ep1-source"), RunTimeTicks: RUNTIME },
+      nextItem: mockNextItem,
+      previousItem: episode("ep0"),
+      isPlaying: true,
+      staysPaused: false,
+      hasEnded: false,
+      isBuffering: false,
+      showControls,
+      setShowControls,
+      togglePlay,
+      isAskingRef,
+      play: () => {},
+      pause,
+      seek,
+      progress: progress as unknown as SharedValue<number>,
+      isSeeking: makeSharedValue(false) as unknown as SharedValue<boolean>,
+      cacheProgress: makeSharedValue(0) as unknown as SharedValue<number>,
+      playbackSpeed,
+      downloadedFiles: [
+        {
+          item: episode("ep1"),
+          creditSegments: [
+            { startTime: CREDITS_MS / 1000, endTime: creditsEndMs / 1000 },
+          ],
+        },
+      ] as unknown as DownloadedItem[],
+    };
+    const player = () => (
+      <Navigator>
+        <Player {...props} />
+      </Navigator>
+    );
+    const { rerender, unmount } = await render(player(), {
+      wrapper: QueryWrapper,
+    });
+    const to = (ms: number) =>
+      act(async () => {
+        progress.value = ms;
+      });
+    await to(openedAtMs);
+    return {
+      to,
+      unmount,
+      /** Another screen came over the player, or went away. */
+      focus: async (isFocused: boolean) => {
+        mockIsFocused = isFocused;
+        await rerender(player());
+      },
+      /** The engine paused, or plays again. */
+      playing: async (isPlaying: boolean) => {
+        props.isPlaying = isPlaying;
+        if (isPlaying) props.staysPaused = false;
+        await rerender(player());
+      },
+      /** The file ended, wherever the last position fell. Only iOS says so. */
+      end: async () => {
+        props.hasEnded = true;
+        await rerender(player());
+      },
+      /** The viewer paused, or sought while paused, on any device. */
+      stayPaused: async () => {
+        props.isPlaying = false;
+        props.staysPaused = true;
+        await rerender(player());
+      },
+    };
+  };
+
+  /** A session the default preset asks about: 90 minutes, 3 episodes. */
+  const watchLong = () => {
+    resetStillWatchingSession(Date.now() - 91 * MINUTE);
+    for (let i = 0; i < 3; i++) recordStillWatchingAutoplay();
+  };
+
+  const dueNow = () =>
+    isStillWatchingDueAtEnd({
+      preset: "default",
+      remainingMs: 0,
+      tracksInput: true,
+    });
+
+  beforeEach(() => resetStillWatchingSession());
+  afterEach(() => {
+    store.set(settingsAtom, null);
+    store.set(tvOptionModalAtom, null);
+  });
+
+  describe.each([
+    ["the phone", Controls],
+    ["the TV", TVControls],
+  ] as const)("on %s", (_name, Player) => {
+    test("offers the next one", async () => {
+      const { to } = await start(Player);
+      await to(RUNTIME_MS - 9_000);
+
+      expect(screen.getByText("player.next_episode")).toBeTruthy();
+    });
+
+    test("stays on it with autoplay off", async () => {
+      mockAnimationsFinish = true;
+      const { to } = await start(Player, { autoPlayNextEpisode: false });
+      await to(RUNTIME_MS - 9_000);
+      expect(screen.queryByText("player.next_episode")).toBeNull();
+      await to(RUNTIME_MS);
+
+      expect(mockReplace).not.toHaveBeenCalled();
+      expect(mockSetParams).not.toHaveBeenCalled();
+      expect(pause).not.toHaveBeenCalled();
+    });
+
+    test("keeps Skip Credits with autoplay off", async () => {
+      const { to } = await start(Player, { autoPlayNextEpisode: false });
+      await to(RUNTIME_MS - 9_000);
+
+      expect(screen.getByText("player.skip_credits")).toBeTruthy();
+    });
+
+    test("pauses to ask once the session is long enough", async () => {
+      mockAnimationsFinish = true;
+      watchLong();
+      const { to } = await start(Player);
+      await to(RUNTIME_MS - 9_000);
+      expect(screen.queryByText("player.next_episode")).toBeNull();
+      expect(pause).not.toHaveBeenCalled();
+      await to(RUNTIME_MS - 1_000);
+
+      expect(pause).toHaveBeenCalledTimes(1);
+      expect(mockReplace).not.toHaveBeenCalled();
+      expect(mockSetParams).not.toHaveBeenCalled();
+    });
+
+    // 55 s of video are 28 s at 2x: the end comes before the 90 idle minutes.
+    test.each([
+      [1, 1],
+      [2, 0],
+    ])("judges the end at %sx", async (speed, asked) => {
+      resetStillWatchingSession(Date.now() - 89 * MINUTE - 10_000);
+      const { to } = await start(Player, {}, true, RUNTIME_MS, speed);
+      await to(CREDITS_MS + 5_000);
+      await to(RUNTIME_MS - 1_000);
+
+      expect(pause).toHaveBeenCalledTimes(asked);
+    });
+  });
+
+  // At 2x mpv's last position falls short of the last moments.
+  describe("an end the TV's last position missed", () => {
+    test("asks once the session is long enough", async () => {
+      watchLong();
+      const { to, end } = await start(TVControls);
+      await to(RUNTIME_MS - 1_900);
+      expect(pause).not.toHaveBeenCalled();
+      await end();
+
+      expect(pause).toHaveBeenCalledTimes(1);
+      expect(mockReplace).not.toHaveBeenCalled();
+    });
+
+    test("goes on to the next episode, once", async () => {
+      const { to, end } = await start(TVControls);
+      await to(RUNTIME_MS - 1_900);
+      expect(mockReplace).not.toHaveBeenCalled();
+      await end();
+      expect(mockReplace).toHaveBeenCalledTimes(1);
+      await to(RUNTIME_MS);
+
+      expect(mockReplace).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("asking on the TV", () => {
+    /** The sheet opens, and the player leaves, a task later. */
+    const settle = () =>
+      act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    /** The question is up: a sheet, so a route over the player. */
+    const ask = async (settings?: Partial<Settings>) => {
+      watchLong();
+      const player = await start(TVControls, settings);
+      await player.to(RUNTIME_MS - 9_000);
+      await player.to(RUNTIME_MS - 1_000);
+      await settle();
+      await player.focus(false);
+      return player;
+    };
+    /** The sheet closes, then hands its choice over, as tv-option-modal does. */
+    const answer = async (
+      { focus }: Awaited<ReturnType<typeof ask>>,
+      label?: string,
+    ) => {
+      const sheet = store.get(tvOptionModalAtom);
+      const choice = sheet?.options.find((option) => option.label === label);
+      // The player's own task cannot come before the choice, as in the app.
+      jest.useFakeTimers();
+      await focus(true);
+      await act(async () => {
+        if (choice) sheet?.onSelect(choice.value);
+      });
+      await act(async () => jest.advanceTimersByTime(0));
+      jest.useRealTimers();
+    };
+
+    test("opens the option sheet, on Continue watching", async () => {
+      await ask();
+
+      expect(mockPush).toHaveBeenCalledTimes(1);
+      const sheet = store.get(tvOptionModalAtom);
+      expect(sheet?.title).toBe("player.still_watching");
+      expect(sheet?.options.map(({ label }) => label)).toEqual([
+        "player.continue_watching",
+        "player.go_back",
+      ]);
+      expect(sheet?.deferApplyUntilDismissed).toBe(true);
+    });
+
+    test("goes on with a new session after Continue watching", async () => {
+      const player = await ask();
+      await answer(player, "player.continue_watching");
+
+      expect(mockReplace).toHaveBeenCalledTimes(1);
+      expect(mockReplace.mock.calls[0][0]).toContain("itemId=ep2");
+      expect(mockBack).not.toHaveBeenCalled();
+      expect(dueNow()).toBe(false);
+    });
+
+    // Apple TV's Menu closes the sheet without a word to JavaScript, so
+    // closing it with no choice has to leave too.
+    test.each([
+      ["Go back", "player.go_back"],
+      ["Back or Menu", undefined],
+    ])("leaves the player on %s", async (_name, label) => {
+      const player = await ask();
+      await answer(player, label);
+
+      expect(mockBack).toHaveBeenCalledTimes(1);
+      expect(mockReplace).not.toHaveBeenCalled();
+    });
+
+    test("asks before leaving on Back or Menu, when set to", async () => {
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+      const press = (style: string) =>
+        act(async () =>
+          alert.mock.lastCall?.[2]
+            ?.find((button) => button.style === style)
+            ?.onPress?.(),
+        );
+      const player = await ask({ confirmBeforeStoppingPlayback: true });
+      await answer(player);
+      expect(alert).toHaveBeenCalledTimes(1);
+      expect(mockBack).not.toHaveBeenCalled();
+
+      // Cancelled: the episode is still over, so the question comes back.
+      await press("cancel");
+      await settle();
+      expect(mockPush).toHaveBeenCalledTimes(2);
+      expect(mockBack).not.toHaveBeenCalled();
+
+      await player.focus(false);
+      await answer(player);
+      expect(alert).toHaveBeenCalledTimes(2);
+      await press("destructive");
+      await settle();
+      alert.mockRestore();
+
+      expect(mockBack).toHaveBeenCalledTimes(1);
+      expect(mockPush).toHaveBeenCalledTimes(2);
+    });
+
+    // Picking it is the answer, so nothing is left to confirm.
+    test("leaves at once on Go back, even when set to ask", async () => {
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+      const player = await ask({ confirmBeforeStoppingPlayback: true });
+      await answer(player, "player.go_back");
+
+      expect(alert).not.toHaveBeenCalled();
+      alert.mockRestore();
+      expect(mockBack).toHaveBeenCalledTimes(1);
+    });
+
+    // The other sheet's push landed first: the router drops the question's.
+    test("asks again after a sheet that came first closes", async () => {
+      watchLong();
+      const player = await start(TVControls);
+      mockPushLocked = true;
+      await player.to(RUNTIME_MS - 1_000);
+      await settle();
+      expect(mockPush).not.toHaveBeenCalled();
+      await player.focus(false);
+      await player.focus(true);
+      await settle();
+
+      expect(mockBack).not.toHaveBeenCalled();
+      expect(mockPush).toHaveBeenCalledTimes(1);
+      expect(store.get(tvOptionModalAtom)?.title).toBe("player.still_watching");
+    });
+
+    // The page then lets nothing else resume playback (directPlayerPage.test.tsx).
+    test("tells the page for as long as the question is up", async () => {
+      watchLong();
+      const { to, unmount } = await start(TVControls);
+      await to(RUNTIME_MS - 9_000);
+      expect(isAskingRef.current).toBe(false);
+      await to(RUNTIME_MS - 1_000);
+      expect(isAskingRef.current).toBe(true);
+      await unmount();
+
+      expect(isAskingRef.current).toBeNull();
+    });
+
+    test("waits for a sheet already open to close", async () => {
+      watchLong();
+      const player = await start(TVControls);
+      await player.focus(false);
+      await player.to(RUNTIME_MS - 1_000);
+      expect(mockPush).not.toHaveBeenCalled();
+      await player.focus(true);
+      await settle();
+
+      expect(mockPush).toHaveBeenCalledTimes(1);
+      expect(mockBack).not.toHaveBeenCalled();
+    });
+
+    // The alert is no route: the player keeps the focus under it.
+    test.each([
+      ["asks once it is cancelled", "cancel", 1, 0],
+      ["leaves without asking once it is confirmed", "destructive", 0, 1],
+    ])(
+      "lets Stop playback go first, and %s",
+      async (_name, style, asked, left) => {
+        const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+        watchLong();
+        const { to } = await start(
+          TVControls,
+          { confirmBeforeStoppingPlayback: true },
+          false,
+        );
+        await act(async () => void pressTVBack());
+        expect(alert).toHaveBeenCalledTimes(1);
+        await to(RUNTIME_MS - 1_000);
+        expect(pause).toHaveBeenCalledTimes(1);
+        expect(mockPush).not.toHaveBeenCalled();
+        await act(async () =>
+          alert.mock.calls[0][2]
+            ?.find((button) => button.style === style)
+            ?.onPress?.(),
+        );
+        await settle();
+        alert.mockRestore();
+
+        expect(mockPush).toHaveBeenCalledTimes(asked);
+        expect(mockBack).toHaveBeenCalledTimes(left);
+      },
+    );
+  });
+
+  // The card has no eight seconds left to count, and Android pauses at the end.
+  test("still goes on when a key calls the question off at the end", async () => {
+    resetStillWatchingSession(Date.now() - 95 * MINUTE);
+    const { to } = await start(TVControls);
+    await to(CREDITS_MS + MINUTE / 2);
+    await act(async () =>
+      mockRemote({ eventType: "select" } as TVRemoteKeyEvent),
+    );
+    await to(RUNTIME_MS - 2_000);
+    expect(mockReplace).not.toHaveBeenCalled();
+    await to(RUNTIME_MS - 1_000);
+    await to(RUNTIME_MS);
+
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  // A position reported late, or a seek, from here or from another device: the
+  // page says the viewer paused (directPlayerPage.test.tsx).
+  test("stays on a paused episode until playback resumes", async () => {
+    const player = await start(TVControls);
+    await player.to(RUNTIME_MS - 2_000);
+    await player.stayPaused();
+    await player.to(RUNTIME_MS - 1_000);
+    expect(mockReplace).not.toHaveBeenCalled();
+    await player.playing(true);
+
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+  });
+
+  test("asks nothing over a paused episode until playback resumes", async () => {
+    watchLong();
+    const player = await start(TVControls);
+    await player.to(RUNTIME_MS - 11_000);
+    await player.stayPaused();
+    await player.to(RUNTIME_MS - 1_000);
+    expect(pause).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalled();
+    await player.playing(true);
+
+    expect(pause).toHaveBeenCalledTimes(1);
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  // The release of the arrow goes to the next player.
+  test("stops a held arrow's seek with its player", async () => {
+    const player = await start(TVControls, {}, false);
+    jest.useFakeTimers();
+    try {
+      await act(async () =>
+        mockRemote({
+          eventType: "longRight",
+          eventKeyAction: 0,
+        } as TVRemoteKeyEvent),
+      );
+      await act(async () => jest.advanceTimersByTime(400));
+      expect(seek).toHaveBeenCalled();
+      await player.unmount();
+      seek.mockClear();
+      jest.advanceTimersByTime(1000);
+
+      expect(seek).not.toHaveBeenCalled();
+    } finally {
+      jest.clearAllTimers();
+      jest.useRealTimers();
+    }
+  });
+
+  // A replace under a sheet is swallowed, and the episode has only one advance.
+  test("waits for an open sheet to close before going on", async () => {
+    mockAnimationsFinish = true;
+    const player = await start(TVControls);
+    await player.focus(false);
+    await player.to(RUNTIME_MS - 9_000);
+    await player.to(RUNTIME_MS - 1_000);
+    expect(mockReplace).not.toHaveBeenCalled();
+    await player.focus(true);
+
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+  });
+
+  // The replace then took the sheet, and left this player under the next one.
+  test("waits for a sheet opened during the countdown as well", async () => {
+    const player = await start(TVControls);
+    await player.to(RUNTIME_MS - 9_000);
+    await player.focus(false);
+    await act(async () => mockEndAnimation());
+    await player.to(RUNTIME_MS - 1_000);
+    expect(mockReplace).not.toHaveBeenCalled();
+    await player.focus(true);
+
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+  });
+
+  // ExoPlayer, and mpv on Android, report a pause at the end, and at 2x it can
+  // come before the first position of the last second.
+  test("goes on when the engine pauses at the end by itself", async () => {
+    const player = await start(TVControls);
+    await player.to(RUNTIME_MS - 2_000);
+    await player.playing(false);
+    await player.to(RUNTIME_MS);
+
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+  });
+
+  // mpv's last positions come after Home. The next episode then played behind
+  // the other app.
+  describe("with the app left just before the end", () => {
+    const listeners = new Set<(state: string) => void>();
+    const emit = (state: string) =>
+      act(async () => {
+        for (const listener of listeners) listener(state);
+      });
+    const { addEventListener } = AppState;
+    beforeEach(() => {
+      AppState.addEventListener = ((
+        _event: string,
+        listener: (state: string) => void,
+      ) => {
+        listeners.add(listener);
+        return { remove: () => listeners.delete(listener) };
+      }) as unknown as typeof addEventListener;
+    });
+    afterEach(() => {
+      AppState.addEventListener = addEventListener;
+    });
+
+    test("goes on once playback resumes, not before", async () => {
+      const player = await start(TVControls);
+      await player.to(RUNTIME_MS - 2_200);
+      await emit("inactive");
+      await player.to(RUNTIME_MS - 1_200);
+      await emit("background");
+      await player.playing(false);
+      expect(mockReplace).not.toHaveBeenCalled();
+      await emit("active");
+      expect(mockReplace).not.toHaveBeenCalled();
+      await player.playing(true);
+
+      expect(mockReplace).toHaveBeenCalledTimes(1);
+    });
+
+    // A system panel over the app: the film goes on under it.
+    test("goes on as the app comes back still playing", async () => {
+      const player = await start(TVControls);
+      await player.to(RUNTIME_MS - 9_000);
+      await emit("inactive");
+      await act(async () => mockEndAnimation());
+      await player.to(RUNTIME_MS);
+      expect(mockReplace).not.toHaveBeenCalled();
+      await emit("active");
+
+      expect(mockReplace).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // mpv on Apple TV reports no pause at the end, so nothing else says it.
+  describe("the TV's inactivity sign-out", () => {
+    test("counts again once the player stays on the end", async () => {
+      const { to } = await start(TVControls, { autoPlayNextEpisode: false });
+      await to(RUNTIME_MS - 9_000);
+      expect(mockCountInactivity).not.toHaveBeenCalled();
+      await to(RUNTIME_MS);
+      expect(mockCountInactivity).toHaveBeenCalledTimes(1);
+      expect(mockHoldInactivity).not.toHaveBeenCalled();
+
+      // Back into the episode, still playing.
+      await to(RUNTIME_MS - MINUTE);
+      expect(mockHoldInactivity).toHaveBeenCalledTimes(1);
+    });
+
+    test("counts again when playback opens in the last moments", async () => {
+      const { to } = await start(
+        TVControls,
+        { autoPlayNextEpisode: false },
+        true,
+        RUNTIME_MS,
+        1,
+        episode("ep1"),
+        RUNTIME_MS - 1_000,
+      );
+      await to(RUNTIME_MS);
+
+      expect(mockCountInactivity).toHaveBeenCalled();
+    });
+
+    test("counts again under the question", async () => {
+      watchLong();
+      const { to } = await start(TVControls);
+      await to(RUNTIME_MS - 1_000);
+
+      expect(mockCountInactivity).toHaveBeenCalled();
+    });
+
+    // At 2x mpv's last position falls short of the last moments.
+    test("counts again at an end its last position missed", async () => {
+      const { to, end } = await start(TVControls, {
+        autoPlayNextEpisode: false,
+      });
+      await to(RUNTIME_MS - 1_900);
+      expect(mockCountInactivity).not.toHaveBeenCalled();
+      await end();
+
+      expect(mockCountInactivity).toHaveBeenCalledTimes(1);
+    });
+
+    test("counts again while a sheet holds the next episode", async () => {
+      const { to, focus } = await start(TVControls);
+      await to(RUNTIME_MS - 9_000);
+      await focus(false);
+      expect(mockCountInactivity).not.toHaveBeenCalled();
+      await to(RUNTIME_MS);
+      expect(mockCountInactivity).toHaveBeenCalledTimes(1);
+      expect(mockReplace).not.toHaveBeenCalled();
+      await focus(true);
+
+      expect(mockHoldInactivity).toHaveBeenCalledTimes(1);
+      expect(mockReplace).toHaveBeenCalledTimes(1);
+    });
+
+    test("counts again at the end of a film", async () => {
+      mockNextItem = null;
+      const film = { ...episode("film"), Type: "Movie" as const };
+      const { to } = await start(TVControls, {}, true, RUNTIME_MS, 1, film);
+      await to(RUNTIME_MS);
+
+      expect(mockCountInactivity).toHaveBeenCalledTimes(1);
+    });
+
+    // The runtime of a programme is its slot in the guide: the channel goes on.
+    test("stays held on a channel past its programme's end", async () => {
+      mockNextItem = null;
+      const programme = { ...episode("news"), Type: "Program" as const };
+      const { to } = await start(
+        TVControls,
+        {},
+        true,
+        RUNTIME_MS,
+        1,
+        programme,
+      );
+      await to(RUNTIME_MS - 1_000);
+      await to(RUNTIME_MS + MINUTE);
+
+      expect(mockCountInactivity).not.toHaveBeenCalled();
+    });
+
+    test("stays held when the next episode follows", async () => {
+      const { to } = await start(TVControls);
+      await to(RUNTIME_MS - 1_000);
+
+      expect(mockReplace).toHaveBeenCalledTimes(1);
+      expect(mockCountInactivity).not.toHaveBeenCalled();
+    });
+  });
+
+  // Skip Credits stays up for as long as the credits do.
+  test("brings the TV's controls up over Skip Credits", async () => {
+    const { to } = await start(
+      TVControls,
+      { autoPlayNextEpisode: false },
+      false,
+    );
+    await to(CREDITS_MS + MINUTE / 2);
+    expect(screen.getByText("player.skip_credits")).toBeTruthy();
+    await act(async () => mockRemote({ eventType: "up" } as TVRemoteKeyEvent));
+
+    expect(setShowControls).toHaveBeenCalledWith(true);
+  });
+
+  // Its card takes the focus from Skip Credits only with the controls away.
+  test("leaves them hidden there when the next episode's card is to come", async () => {
+    const { to } = await start(TVControls, {}, false, RUNTIME_MS - 20_000);
+    await to(CREDITS_MS + 10_000);
+    expect(screen.getByText("player.skip_credits")).toBeTruthy();
+    await act(async () => mockRemote({ eventType: "up" } as TVRemoteKeyEvent));
+
+    expect(setShowControls).not.toHaveBeenCalled();
+  });
+
+  describe("the TV's session", () => {
+    const autoplayTo = async (preset: Settings["stillWatchingPreset"]) => {
+      mockAnimationsFinish = true;
+      const { to } = await start(TVControls, { stillWatchingPreset: preset });
+      await to(RUNTIME_MS - 9_000);
+    };
+
+    test("counts an episode autoplay started", async () => {
+      // One short of the default preset's three.
+      resetStillWatchingSession(Date.now() - 91 * MINUTE);
+      markStillWatchingInput();
+      recordStillWatchingAutoplay();
+      recordStillWatchingAutoplay();
+      expect(dueNow()).toBe(false);
+      await autoplayTo("default");
+
+      expect(mockReplace).toHaveBeenCalledTimes(1);
+      expect(dueNow()).toBe(true);
+    });
+
+    test.each(["play-skip-forward", "play-skip-back"])(
+      "starts over on %s",
+      async (icon) => {
+        watchLong();
+        await start(TVControls);
+        expect(dueNow()).toBe(true);
+        await fireEvent.press(screen.getByText(icon));
+
+        expect(dueNow()).toBe(false);
+      },
+    );
   });
 });

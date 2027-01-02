@@ -158,6 +158,10 @@ let mockPlayerMounts = 0;
 /** What the page handed the controls: the shared position and its handlers. */
 type ControlsProps = {
   isBuffering: boolean;
+  staysPaused?: boolean;
+  isAskingRef?: { current: boolean | null };
+  hasEnded?: boolean;
+  menuPressRef?: React.RefObject<(() => void) | null>;
   isPlaying?: boolean;
   showControls: boolean;
   setShowControls: (shown: boolean) => void;
@@ -3014,6 +3018,176 @@ describe("direct player stop report", () => {
       });
     });
 
+    // What holds the next episode and "Still watching?" off at the end.
+    describe("a pause of the viewer's", () => {
+      const pressPlayPause = () =>
+        act(async () => mockControlsProps?.togglePlay());
+
+      test.each([
+        ["the remote", pressPlayPause],
+        [
+          "another device",
+          () => act(async () => void mockSocketCommands.togglePlay?.()),
+        ],
+      ])("from %s lasts until playback resumes", async (_name, toggle) => {
+        await openPlayer();
+        await announcePlaying();
+        expect(mockControlsProps?.staysPaused).toBe(false);
+        await toggle();
+        await announcePaused();
+        await tick(1200);
+        expect(mockControlsProps?.staysPaused).toBe(true);
+        await toggle();
+
+        expect(mockControlsProps?.staysPaused).toBe(false);
+      });
+
+      test.each([
+        ["the controls", () => mockControlsProps?.seek(600_000)],
+        [
+          "another device",
+          () => mockSocketCommands.seekPlayback?.(6_000_000_000),
+        ],
+        [
+          "another device's skip",
+          () => mockSocketCommands.fastForwardPlayback?.(),
+        ],
+      ])("covers a seek from %s", async (_name, seek) => {
+        await openPlayer();
+        await announcePlaying();
+        await act(async () => seek());
+        expect(mockControlsProps?.staysPaused).toBe(false);
+        await announcePaused();
+        await act(async () => seek());
+
+        expect(mockControlsProps?.staysPaused).toBe(true);
+      });
+
+      // The remote's Pause key, before the first picture: the film opens paused.
+      test.each([
+        ["its file is open", true],
+        ["its file is still opening", false],
+      ])("counts while the film loads and %s", async (_name, isOpen) => {
+        await openPlayer();
+        if (isOpen) await announceState({ isReadyToSeek: true });
+        expect(mockControlsProps?.staysPaused).toBe(false);
+        await act(async () => mockControlsProps?.setPlayback?.(false));
+
+        expect(mockControlsProps?.staysPaused).toBe(true);
+      });
+
+      // mpv pauses on the last picture, ExoPlayer says it ended: both send this.
+      test("is not the engine's own at the end", async () => {
+        await openPlayer();
+        await announcePlaying();
+        await announcePaused();
+
+        expect(mockControlsProps?.staysPaused).toBe(false);
+      });
+
+      // Another quality or track is a new page, which opens paused.
+      test("holds on the page of a reload until playback resumes", async () => {
+        mockParams.paused = "true";
+        try {
+          await openPlayer();
+          await announceState({ isReadyToSeek: true, isPaused: true });
+          await tick(1200);
+          expect(mockControlsProps?.staysPaused).toBe(true);
+          await pressPlayPause();
+
+          expect(mockControlsProps?.staysPaused).toBe(false);
+        } finally {
+          mockParams.paused = "";
+        }
+      });
+
+      // Pause, play, pause at once: mpv reports the play after the last pause.
+      test("outlasts a play mpv reports too late", async () => {
+        await openPlayer();
+        await announcePlaying();
+        await pressPlayPause();
+        await announceState({
+          isPaused: false,
+          isPlaying: true,
+          isRequested: false,
+        });
+        await announcePaused();
+
+        expect(mockControlsProps?.staysPaused).toBe(true);
+      });
+
+      // On Apple TV mpv starts again unpaused, and says so before it is asked to.
+      test("does not follow to the next item", async () => {
+        await openPlayer();
+        await announcePlaying();
+        await pressPlayPause();
+        await announcePaused();
+        expect(mockControlsProps?.staysPaused).toBe(true);
+        mockParams.itemId = "item-2";
+        try {
+          await screen.rerender(<DirectPlayerPage />);
+          await waitFor(() => expect(mockPlayerMounts).toBe(2));
+          await announceState({
+            isPaused: false,
+            isPlaying: true,
+            isRequested: false,
+          });
+
+          expect(mockControlsProps?.staysPaused).toBe(false);
+        } finally {
+          mockParams.itemId = "item-1";
+        }
+      });
+
+      // A headset or the lock screen; ExoPlayer never sends isRequested.
+      test.each([
+        ["mpv", { isRequested: true }],
+        ["ExoPlayer", {}],
+      ])("ends with a play %s was asked for elsewhere", async (_name, sent) => {
+        await openPlayer();
+        await announcePlaying();
+        await pressPlayPause();
+        await announcePaused();
+        await announceState({ isPaused: false, isPlaying: true, ...sent });
+
+        expect(mockControlsProps?.staysPaused).toBe(false);
+      });
+    });
+
+    // At 2x the last position can be too far from the end to tell.
+    test("hands the controls the end the player reports", async () => {
+      await openPlayer();
+      await announcePlaying();
+      await tick(RUNTIME_TICKS / 10_000_000 - 1.9);
+      expect(mockControlsProps?.hasEnded).toBe(false);
+      await act(async () =>
+        mockPlayerProps?.onPlaybackEnd?.({
+          nativeEvent: {
+            isInPictureInPicture: false,
+            isPictureInPictureStarting: false,
+          },
+        }),
+      );
+
+      expect(mockControlsProps?.hasEnded).toBe(true);
+    });
+
+    // Only its answer may: the episode went on playing behind the question.
+    test("another device resumes nothing under Still watching?", async () => {
+      await openPlayer();
+      await announcePlaying();
+      await announcePaused();
+      const { isAskingRef } = mockControlsProps ?? {};
+      if (isAskingRef) isAskingRef.current = true;
+      mockPlayer.play.mockClear();
+      await act(async () => void mockSocketCommands.togglePlay?.());
+      expect(mockPlayer.play).not.toHaveBeenCalled();
+      if (isAskingRef) isAskingRef.current = false;
+      await act(async () => void mockSocketCommands.togglePlay?.());
+
+      expect(mockPlayer.play).toHaveBeenCalledTimes(1);
+    });
+
     test("a paused film stays paused through a subtitle refresh", async () => {
       await openPlayer();
       await announcePlaying();
@@ -5478,5 +5652,76 @@ describe("direct player, a pick the stream does not list", () => {
     await act(async () => mockControlsProps?.goToNextItem?.());
 
     expect(restartParam("subtitleIndex")).toBe("5");
+  });
+});
+
+// UIKit closes a pushed screen on Menu before JavaScript hears of it.
+describe("direct player, Menu on Apple TV", () => {
+  beforeEach(() => {
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    api.mock.reset();
+    api.mock.onGet(/\/Items\/item-1/).reply(200, {
+      Id: "item-1",
+      Type: "Movie",
+      RunTimeTicks: RUNTIME_TICKS,
+    });
+    api.mock.onPost(/\/Sessions\/Playing/).reply(204);
+  });
+
+  afterEach(async () => {
+    mockIsFocused = true;
+    await screen.unmount();
+    await waitFor(() => expect(stopReports()).toHaveLength(1));
+    stubReactNative();
+    jest.restoreAllMocks();
+  });
+
+  const setShown = (shown: boolean) =>
+    act(async () => mockControlsProps?.setShowControls(shown));
+
+  test("the video view takes it only while the controls are shown", async () => {
+    stubReactNative({ isTV: true });
+    await openPlayer();
+    expect(mockPlayerProps?.takesMenuPress).toBe(true);
+
+    await setShown(false);
+    expect(mockPlayerProps?.takesMenuPress).toBe(false);
+
+    await setShown(true);
+    expect(mockPlayerProps?.takesMenuPress).toBe(true);
+  });
+
+  test("a sheet over the player keeps it", async () => {
+    stubReactNative({ isTV: true });
+    await openPlayer();
+
+    mockIsFocused = false;
+    await screen.rerender(<DirectPlayerPage />);
+
+    expect(mockPlayerProps?.takesMenuPress).toBe(false);
+  });
+
+  test("the press goes to the controls", async () => {
+    stubReactNative({ isTV: true });
+    await openPlayer();
+    const hide = jest.fn();
+    if (mockControlsProps?.menuPressRef)
+      mockControlsProps.menuPressRef.current = hide;
+
+    await act(async () => mockPlayerProps?.onMenuPress?.());
+
+    expect(hide).toHaveBeenCalledTimes(1);
+  });
+
+  // Back reaches the controls there, and ExoPlayer has no such prop.
+  test.each([
+    ["Android TV", { OS: "android", isTV: true }],
+    ["a phone", { OS: "ios", isTV: false }],
+  ] as const)("%s is left as it was", async (_name, platform) => {
+    stubReactNative(platform);
+    await openPlayer();
+
+    expect(mockPlayerProps).not.toHaveProperty("takesMenuPress");
+    expect(mockPlayerProps).not.toHaveProperty("onMenuPress");
   });
 });
