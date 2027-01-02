@@ -114,7 +114,7 @@ dependencies {
   // on androidx.mediarouter 1.9.0-beta01, which needs compileSdk 37 and Android Gradle
   // plugin 9.1; raise it together with compileSdk. Linked on Android TV too, where the
   // module answers isAvailable() false and never touches it.
-  implementation 'com.google.android.gms:play-services-cast-framework:22.3.1'
+  implementation 'com.google.android.gms:play-services-cast-framework:23.0.0'
   // Discovery and the receiver's volume go through MediaRouter; declared here so the module
   // sees its classes (R classes are not transitive).
   implementation 'androidx.mediarouter:mediarouter:1.9.1'
