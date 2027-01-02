@@ -48,6 +48,7 @@ import androidx.tv.material3.ListItem
 import androidx.tv.material3.ListItemDefaults
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.Text
+import expo.modules.mpvplayer.nativeplayer.PlayerStrings
 import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
 import expo.modules.mpvplayer.nativeplayer.SubtitleSearchResultRecord
 
@@ -250,6 +251,7 @@ fun TvSubtitleSearchPanel(
                                 itemsIndexed(results, key = { _, item -> item.id }) { index, result ->
                                     TvSubtitleResultRow(
                                         result = result,
+                                        strings = viewModel.strings,
                                         isDownloading = viewModel.downloadingResultId == result.id,
                                         downloadDisabled = downloading,
                                         onClick = { viewModel.downloadSubtitle(result.id) },
@@ -268,6 +270,7 @@ fun TvSubtitleSearchPanel(
 @Composable
 private fun TvSubtitleResultRow(
     result: SubtitleSearchResultRecord,
+    strings: PlayerStrings,
     isDownloading: Boolean,
     downloadDisabled: Boolean,
     onClick: () -> Unit,
@@ -340,7 +343,7 @@ private fun TvSubtitleResultRow(
                 if (result.hearingImpaired) {
                     Icon(
                         imageVector = Icons.Filled.Hearing,
-                        contentDescription = "SDH",
+                        contentDescription = strings.get("hearingImpaired", "SDH"),
                         tint = content.copy(alpha = 0.7f),
                         modifier = Modifier.size(14.dp)
                     )
@@ -348,7 +351,7 @@ private fun TvSubtitleResultRow(
 
                 if (result.aiTranslated) {
                     Text(
-                        text = "AI",
+                        text = strings.get("aiTranslated", "AI"),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = content.copy(alpha = 0.7f)
@@ -366,7 +369,7 @@ private fun TvSubtitleResultRow(
             } else if (result.isHashMatch) {
                 Icon(
                     imageVector = Icons.Filled.CheckCircle,
-                    contentDescription = "Match",
+                    contentDescription = strings.get("hashMatch", "Match"),
                     tint = Color(0xFF4CAF50),
                     modifier = Modifier.size(22.dp)
                 )

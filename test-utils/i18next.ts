@@ -12,6 +12,16 @@ export const identityTranslationModule = {
   useTranslation: () => ({ t, i18n }),
 };
 
+const tWithValues = (key: string, values?: Record<string, unknown>) =>
+  values ? `${key}: ${Object.values(values).join(", ")}` : key;
+/**
+ * The same, for a spec on what a sentence names: `t(key, { name })` returns
+ * `key: name`, where the identity `t` drops the name.
+ */
+export const translationWithValuesModule = {
+  useTranslation: () => ({ t: tWithValues, i18n }),
+};
+
 /**
  * `i18next` for every unit spec, wired in `unitSetup.ts`. Everything reads
  * through to the real singleton, so a spec that calls `init` and

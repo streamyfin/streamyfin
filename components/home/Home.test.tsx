@@ -69,10 +69,26 @@ jest.mock(
 jest.mock("@/providers/IntroSheetProvider", () => ({
   useIntroSheet: () => ({ showIntro: () => {} }),
 }));
-jest.mock(
-  "@/hooks/useNetworkStatus",
-  () => jest.requireActual("@/test-utils/appProviders").networkStatusModule,
-);
+let mockServerConnected = true;
+beforeEach(() => {
+  mockServerConnected = true;
+});
+jest.mock("@/hooks/useNetworkStatus", () => {
+  const { networkStatusModule } = jest.requireActual(
+    "@/test-utils/appProviders",
+  );
+  return {
+    useNetworkStatus: () => ({
+      ...networkStatusModule.useNetworkStatus(),
+      serverConnected: mockServerConnected,
+    }),
+  };
+});
+jest.mock("@/hooks/useServerUnreachableMessage", () => ({
+  useServerUnreachableMessage: () => "why it is unreachable",
+  useRequestFailedMessage: (error: { response?: { status: number } } | null) =>
+    `why it failed: ${error?.response?.status}`,
+}));
 jest.mock("@/hooks/useRefreshLibraryOnFocus", () => ({
   useRefreshLibraryOnFocus: () => {},
 }));
@@ -254,6 +270,13 @@ describe("Home (mobile)", () => {
     expect(await screen.findByText("CustomSection1 0")).toBeTruthy();
     expect(await screen.findByText("CustomSection2 0")).toBeTruthy();
     await flushQueryUpdates();
+  });
+
+  it("says why the server is unreachable", async () => {
+    stubServer();
+    mockServerConnected = false;
+    await render(<Home />, { wrapper: QueryWrapper });
+    expect(screen.getByText("why it is unreachable")).toBeTruthy();
   });
 
   // As in the app's own Upcoming row: the show first, then the episode.
@@ -517,6 +540,7 @@ describe("Home (mobile)", () => {
     api.mock.onGet(/\/UserViews\?/).reply(500);
     await render(<Home />, { wrapper: QueryWrapper });
     await screen.findByText("home.oops");
+    expect(screen.getByText("why it failed: 500")).toBeTruthy();
 
     stubServer();
     await fireEvent.press(screen.getByText("home.retry"));

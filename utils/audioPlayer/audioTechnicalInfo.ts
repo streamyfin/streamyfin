@@ -53,7 +53,7 @@ export const audioTechnicalLines = (
     [t("player.technical_info.size"), formatFileSize(source.Size)],
     [
       t("player.technical_info.play_method"),
-      getPlayMethodLabel(media.isTranscoding ? "Transcode" : "DirectPlay"),
+      getPlayMethodLabel(media.isTranscoding ? "Transcode" : "DirectPlay", t),
     ],
   ];
   return lines.flatMap(([label, value]) => (value ? [{ label, value }] : []));

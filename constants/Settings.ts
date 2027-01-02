@@ -19,6 +19,9 @@ export const SETTINGS_LOCK_MAX_FONT_SCALE = 1.75;
 /** The space between two groups of a settings page, the same for every group (#1691). */
 export const SETTINGS_GROUP_GAP = 24;
 
+/** The space kept between the keyboard and the message it would have covered. */
+export const SETTINGS_KEYBOARD_GAP = 12;
+
 /**
  * The search of the settings starts at this many letters: one alone is in
  * nearly every title.

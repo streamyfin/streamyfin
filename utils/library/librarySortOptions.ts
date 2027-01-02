@@ -9,11 +9,12 @@ const S = SortByOption;
 
 const options = (
   keys: SortByOption[],
-  labels: Partial<Record<SortByOption, string>> = {},
+  labelKeys: Partial<Record<SortByOption, string>> = {},
 ): SortOption[] =>
   keys.map((key) => ({
     key,
-    value: labels[key] ?? sortOptions.find((o) => o.key === key)?.value ?? key,
+    labelKey:
+      labelKeys[key] ?? sortOptions.find((o) => o.key === key)?.labelKey ?? key,
   }));
 
 const VIDEOS = options([
@@ -49,7 +50,7 @@ const MIXED = options(
     S.PremiereDate,
     S.Runtime,
   ],
-  { [S.DateLastContentAdded]: "Date Episode Added" },
+  { [S.DateLastContentAdded]: "library.sort_options.date_episode_added" },
 );
 
 // The lists follow jellyfin-web's SortButton.tsx, plus the premiere date:
@@ -86,8 +87,8 @@ const BY_TYPE: Partial<Record<CollectionType, SortOption[]>> = {
     ],
     {
       // Right above the episode date, the series' own date says whose it is.
-      [S.DateCreated]: "Date Show Added",
-      [S.DateLastContentAdded]: "Date Episode Added",
+      [S.DateCreated]: "library.sort_options.date_show_added",
+      [S.DateLastContentAdded]: "library.sort_options.date_episode_added",
     },
   ),
   boxsets: options([
@@ -111,7 +112,7 @@ const BY_TYPE: Partial<Record<CollectionType, SortOption[]>> = {
       S.PremiereDate,
       S.Runtime,
     ],
-    { [S.DateLastContentAdded]: "Date Playlist Updated" },
+    { [S.DateLastContentAdded]: "library.sort_options.date_playlist_updated" },
   ),
   homevideos: VIDEOS,
   musicvideos: VIDEOS,

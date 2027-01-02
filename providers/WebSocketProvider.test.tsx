@@ -1,7 +1,7 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { act, render, renderHook } from "@testing-library/react-native";
 import { type PropsWithChildren, useRef } from "react";
-import { AppState, type AppStateStatus, Platform, View } from "react-native";
+import { AppState, type AppStateStatus, View } from "react-native";
 import { PENDING_STOP_TTL_MS } from "@/constants/Playback";
 import { useWebSocket } from "@/hooks/useWebsockets";
 import { choosePlay } from "@/utils/cast/playTarget";
@@ -10,7 +10,6 @@ import { enterVideoSession, useVideoSession } from "@/utils/videoSession";
 import { useWebSocketContext, WebSocketProvider } from "./WebSocketProvider";
 
 let mockApi: { basePath: string; accessToken: string } | null;
-let mockHeaders: Record<string, string> = {};
 let mockNetwork: { isConnected: boolean; serverConnected: boolean };
 const mockCapabilities = jest.fn().mockResolvedValue(undefined);
 const mockRetryExhaustion = jest.fn();
@@ -38,7 +37,7 @@ jest.mock("@jellyfin/sdk/lib/utils/api", () => ({
 }));
 jest.mock("@/utils/customHeaders", () => ({
   ...jest.requireActual("@/utils/customHeaders/optionalHeaders"),
-  getJellyfinHeaders: () => mockHeaders,
+  getJellyfinHeaders: () => ({}),
 }));
 jest.mock("@/utils/errors", () => ({ describeHttpResponse: () => undefined }));
 jest.mock("@/utils/jellyfin/socketFailure", () => ({
@@ -111,7 +110,6 @@ beforeEach(() => {
     basePath: "https://jellyfin.example.com",
     accessToken: "test-token",
   };
-  mockHeaders = {};
   mockNetwork = { isConnected: true, serverConnected: false };
   TestSocket.instances = [];
   appStateListeners.clear();
@@ -587,17 +585,4 @@ test("UserDataChanged asks again when the start tab was still loading", async ()
     mockQueryClient.cancelQueries.mockReset().mockResolvedValue(undefined);
     mockQueryClient.invalidateQueries.mockReset();
   }
-});
-
-// OkHttp throws on such a value inside a native method that has no promise to
-// reject: the app would stop, and the crash report would quote the value.
-test("Android opens the socket without a header value OkHttp refuses", async () => {
-  jest.replaceProperty(Platform, "OS", "android");
-  mockHeaders = { "X-Gateway": "clé", "X-Plain": "invented" };
-
-  await render(<View />, { wrapper });
-
-  const sent = latestSocket().options?.headers;
-  expect(sent).toMatchObject({ "X-Plain": "invented" });
-  expect(sent).not.toHaveProperty("X-Gateway");
 });

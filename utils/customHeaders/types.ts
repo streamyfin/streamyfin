@@ -15,6 +15,11 @@ export interface CustomHeader {
   /** SecureStore key holding the real value. */
   secureValueKey?: string;
   /**
+   * Which row of an open editor this is, for one it added: it is saved while
+   * the editor still holds it without its `secureValueKey`. Never stored.
+   */
+  rowId?: string;
+  /**
    * The preset this row came from, when it came from one. A gateway's headers
    * are a set — a Cloudflare service token is the id *and* the secret, and
    * either alone is rejected exactly like sending nothing — so rows that share

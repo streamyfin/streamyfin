@@ -95,9 +95,9 @@ struct TechnicalInfoOverlay: View {
 	private var entries: [(label: String, value: String)] {
 		if viewModel.capabilities.technicalInfoFromJs { return viewModel.technicalLines }
 		var entries: [(label: String, value: String)] = []
-		if let playMethod = viewModel.playMethod { entries.append(("Play method", playMethod)) }
+		if let playMethod = viewModel.playMethod { entries.append((viewModel.str("techPlayMethod", "Play method"), playMethod)) }
 		if !viewModel.transcodeReasons.isEmpty {
-			entries.append(("Transcode reasons", viewModel.transcodeReasons.joined(separator: ", ")))
+			entries.append((viewModel.str("techTranscodeReasons", "Transcode reasons"), viewModel.transcodeReasons.joined(separator: ", ")))
 		}
 		if let autoQuality = viewModel.autoQuality { entries.append((viewModel.str("quality", "Quality"), autoQuality)) }
 		for key in info.keys.sorted() { entries.append((key, String(describing: info[key] ?? ""))) }

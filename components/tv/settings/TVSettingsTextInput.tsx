@@ -16,6 +16,8 @@ export interface TVSettingsTextInputProps {
   label: string;
   value: string;
   placeholder?: string;
+  /** What is wrong with the text, said under it. */
+  problem?: string;
   onChangeText: (text: string) => void;
   onBlur?: () => void;
   secureTextEntry?: boolean;
@@ -28,6 +30,7 @@ export const TVSettingsTextInput: React.FC<TVSettingsTextInputProps> = ({
   label,
   value,
   placeholder,
+  problem,
   onChangeText,
   onBlur,
   secureTextEntry,
@@ -108,6 +111,18 @@ export const TVSettingsTextInput: React.FC<TVSettingsTextInputProps> = ({
             borderColor: focused ? Colors.white : Colors.white20,
           }}
         />
+        {problem ? (
+          <Text
+            accessibilityLiveRegion='polite'
+            style={{
+              fontSize: typography.callout,
+              color: Colors.dangerLight,
+              marginTop: scaleSize(8),
+            }}
+          >
+            {problem}
+          </Text>
+        ) : null}
       </Animated.View>
     </Pressable>
   );

@@ -569,6 +569,21 @@ test("does nothing on TV", async () => {
   expect(mockNotifications.getPermissionsAsync).not.toHaveBeenCalled();
 });
 
+// Android lists the channels, by these names, in the settings of the app.
+test("names the downloads channel in the user's language", async () => {
+  Object.defineProperty(Platform, "OS", {
+    value: "android",
+    configurable: true,
+  });
+  await renderHook(() => useNotificationRegistration(), { wrapper });
+  await settle();
+  expect(
+    jest
+      .mocked(Notifications.setNotificationChannelAsync)
+      .mock.calls.map(([, channel]) => channel?.name),
+  ).toContain("home.downloads.downloads_title");
+});
+
 // The message of a log line leaves the phone with the next crash report, and
 // whoever runs the server can put a film or a person in a title.
 test("opening a notification keeps its title out of the log message", async () => {

@@ -2,7 +2,7 @@ import { LEGACY_SEERR_HEADERS_NAME } from "@/constants/Seerr";
 import { logAndCaptureError } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { recordOrigin } from "./acceptedOrigins";
-import { normalizeCustomHeaders } from "./normalize";
+import { normalizeCustomHeaders, savableHeaders } from "./normalize";
 import { originOf } from "./origins";
 import {
   bumpCustomHeadersVersion,
@@ -10,6 +10,7 @@ import {
   recreateLegacySecureValues,
   resolveCustomHeaderValues,
   secureCustomHeaderMetadata,
+  withSavedKeys,
 } from "./secureValues";
 import type { HeaderConfig, HeaderSource, IntegrationKey } from "./types";
 
@@ -94,10 +95,15 @@ export function updateIntegrationHeaderConfig(
   );
   // `config` carries the values as typed; re-reading them from SecureStore here
   // would hand back the previous secret and silently discard the edit.
+  const scope = `integration:${integrationKey}`;
+  const previousHeaders = previousConfig.customHeaders;
   const customHeaders = secureCustomHeaderMetadata(
-    `integration:${integrationKey}`,
-    config.customHeaders,
-    previousConfig.customHeaders,
+    scope,
+    savableHeaders(
+      withSavedKeys(scope, config.customHeaders, previousHeaders),
+      () => resolveCustomHeaderValues(previousHeaders),
+    ),
+    previousHeaders,
   );
 
   storage.set(

@@ -38,10 +38,26 @@ import { enterVideoSession } from "@/utils/videoSession";
 import { Home } from "./Home.tv";
 import { resetHomeInitialFocus } from "./useHomeInitialFocus";
 
-jest.mock(
-  "@/hooks/useNetworkStatus",
-  () => jest.requireActual("@/test-utils/appProviders").networkStatusModule,
-);
+let mockServerConnected = true;
+beforeEach(() => {
+  mockServerConnected = true;
+});
+jest.mock("@/hooks/useNetworkStatus", () => {
+  const { networkStatusModule } = jest.requireActual(
+    "@/test-utils/appProviders",
+  );
+  return {
+    useNetworkStatus: () => ({
+      ...networkStatusModule.useNetworkStatus(),
+      serverConnected: mockServerConnected,
+    }),
+  };
+});
+jest.mock("@/hooks/useServerUnreachableMessage", () => ({
+  useServerUnreachableMessage: () => "why it is unreachable",
+  useRequestFailedMessage: (error: { response?: { status: number } } | null) =>
+    `why it failed: ${error?.response?.status}`,
+}));
 
 const defaultSettings = {
   home: null as HomeLayout | null,
@@ -365,6 +381,12 @@ describe("Home.tv behaviours", () => {
     jest.useRealTimers();
   });
 
+  test("says why the server is unreachable", async () => {
+    mockServerConnected = false;
+    await render(<Home />, { wrapper: Wrapper });
+    expect(screen.getByText("why it is unreachable")).toBeTruthy();
+  });
+
   // Clearing the cache rebuilds Home's content under the same Home: the new
   // first card asked for the focus again and could pull it off the tab bar.
   test("a cache clear asks for no focus again", async () => {
@@ -427,6 +449,7 @@ describe("Home.tv behaviours", () => {
     api.mock.onGet(/\/UserViews\?/).reply(500);
     await render(<Home />, { wrapper: Wrapper });
     await screen.findByText("home.oops");
+    expect(screen.getByText("why it failed: 500")).toBeTruthy();
 
     stubServer();
     await fireEvent.press(screen.getByText("home.retry"));

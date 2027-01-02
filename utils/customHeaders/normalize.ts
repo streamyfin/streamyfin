@@ -16,13 +16,81 @@ const RESERVED_HEADER_NAMES = new Set([
   "x-emby-token",
 ]);
 
-/** Control characters in a value would let a stored value inject extra headers. */
-function hasInvalidHeaderValueCharacters(value: string): boolean {
-  for (let index = 0; index < value.length; index++) {
-    const code = value.charCodeAt(index);
-    if (code <= 0x1f || code === 0x7f) return true;
-  }
-  return false;
+/** OkHttp throws on anything but a tab and printable ASCII, and quotes the value. */
+const REFUSED_IN_VALUE_RE = /[^\t\x20-\x7e]/u;
+/** Anything that is not one of the characters of HEADER_NAME_RE. */
+const REFUSED_IN_NAME_RE = /[^!#$%&'*+\-.^_`|~0-9A-Za-z]/u;
+
+/**
+ * Spaces and characters without a drawing of their own, invisible in a sentence:
+ * the control and format ones, and the marks drawn on another character.
+ */
+const isInvisible = (character: string): boolean =>
+  character.trim() === "" || /[\p{Cc}\p{Cf}\p{M}]/u.test(character);
+
+const firstRefused = (text: string, refused: RegExp): string | undefined => {
+  // As it is sent: what surrounds it is trimmed.
+  const character = refused.exec(text.trim())?.[0];
+  if (character === undefined || !isInvisible(character)) return character;
+  const code = character.codePointAt(0) ?? 0;
+  return `U+${code.toString(16).toUpperCase().padStart(4, "0")}`;
+};
+
+/**
+ * The first character of a header's value that no request can carry, as the
+ * user is told of it, or undefined. The same rule on every platform: iOS sends
+ * some of them, but not the same bytes for a request and for a video.
+ */
+export const refusedInHeaderValue = (value: string): string | undefined =>
+  firstRefused(value, REFUSED_IN_VALUE_RE);
+
+/** The same for a header's name, which takes no space either. */
+export const refusedInHeaderName = (name: string): string | undefined =>
+  firstRefused(name, REFUSED_IN_NAME_RE);
+
+const isRefused = ({ key, value }: CustomHeader): boolean =>
+  Boolean(refusedInHeaderName(key) || refusedInHeaderValue(value));
+
+/** One that is on and named, and left out of every request for a character it holds. */
+const isLeftOut = (header: CustomHeader): boolean =>
+  header.enabled && header.key.trim() !== "" && isRefused(header);
+
+/** The headers left out of every request for a character they hold, by name. */
+export const refusedHeaderNames = (
+  headers?: CustomHeader[] | null,
+): string[] => [
+  ...new Set(headers?.filter(isLeftOut).map(({ key }) => key.trim())),
+];
+
+/** The first of them. */
+export const refusedHeaderName = (
+  headers?: CustomHeader[] | null,
+): string | undefined => refusedHeaderNames(headers)[0];
+
+/**
+ * The rows to store for what an editor holds: one that cannot be sent keeps the
+ * name and the value stored before it, together, and a new one is left out.
+ *
+ * `stored` is read only when there is one.
+ */
+export function savableHeaders(
+  headers: CustomHeader[],
+  stored: () => CustomHeader[],
+): CustomHeader[] {
+  if (!headers.some(isRefused)) return headers;
+
+  const before = stored();
+  return headers.flatMap((header) => {
+    if (!isRefused(header)) return [header];
+    if (!header.secureValueKey) return [];
+    const kept = before.find(
+      ({ secureValueKey }) => secureValueKey === header.secureValueKey,
+    );
+    // Stored under another address and moved here, not typed: it goes along, to
+    // be corrected.
+    if (!kept) return [header];
+    return [{ ...header, key: kept.key, value: kept.value }];
+  });
 }
 
 /** The header map `normalizeCustomHeaders` makes, for rows that are only read. */
@@ -49,7 +117,7 @@ function sendableHeaders(
     if (
       HEADER_NAME_RE.test(key) &&
       value &&
-      !hasInvalidHeaderValueCharacters(value) &&
+      !refusedInHeaderValue(value) &&
       !RESERVED_HEADER_NAMES.has(normalizedKey) &&
       !seenKeys.has(normalizedKey)
     ) {
@@ -94,4 +162,19 @@ export function usableCustomHeaders(
     usableKeys.delete(key);
     return true;
   });
+}
+
+/**
+ * The rows typed with a server's address, for its check: without the ones half
+ * filled in, and with those that cannot be sent, which the check names.
+ * Undefined when nothing is left, which keeps the headers already saved.
+ */
+export function typedHeaders(
+  headers: CustomHeader[],
+): CustomHeader[] | undefined {
+  const usable = new Set(usableCustomHeaders(headers));
+  const typed = headers.filter(
+    (header) => usable.has(header) || isLeftOut(header),
+  );
+  return typed.length > 0 ? typed : undefined;
 }

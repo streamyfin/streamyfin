@@ -16,7 +16,10 @@ import { clearMmkv } from "@/test-utils/mmkv";
 import { clearSecureStore } from "@/test-utils/secureStore";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import type { CustomHeader } from "@/utils/customHeaders";
-import { checkJellyfinServer } from "@/utils/jellyfin/checkServer";
+import {
+  checkJellyfinServer,
+  HeaderNotSentError,
+} from "@/utils/jellyfin/checkServer";
 import { store } from "@/utils/store";
 import { Login } from "./Login";
 import { TVLogin } from "./TVLogin";
@@ -42,6 +45,11 @@ jest.mock("@/utils/atoms/settings", () => {
     useSettings: () => ({ ...settingsModule.useSettings(), ...handles }),
   };
 });
+// The keys, and the header a sentence names.
+jest.mock("i18next", () => ({
+  t: (key: string, params?: { name?: string }) =>
+    key === "custom_headers.not_sent" ? `${key}: ${params?.name}` : key,
+}));
 jest.mock("@/hooks/useSeerr", () => {
   const seerr = {
     clearAllSeerrData: async () => {},
@@ -110,8 +118,8 @@ jest.mock("@/components/login/TVPasswordEntryModal", () => ({
   TVPasswordEntryModal: () => null,
 }));
 jest.mock("@/utils/jellyfin/checkServer", () => ({
+  ...jest.requireActual("@/utils/jellyfin/checkServer"),
   checkJellyfinServer: jest.fn(),
-  ServerTooOldError: class extends Error {},
 }));
 
 type HeaderSheet = React.ReactElement<{
@@ -260,6 +268,18 @@ describe.each([
       ]);
     },
   );
+
+  // A gateway refuses the app without it, and the address is not to blame.
+  test("says which saved header the server went without", async () => {
+    checkServer.mockRejectedValue(new HeaderNotSentError("X-Gateway"));
+    await renderLogin(Screen);
+    await openLink({ server: "gateway.example.com" });
+
+    expect(alert.mock.calls).toEqual([
+      ["login.connection_failed", "custom_headers.not_sent: X-Gateway"],
+    ]);
+    expect(selectedServer()).toBeUndefined();
+  });
 
   test("says so when the server refuses its credentials", async () => {
     await renderLogin(Screen);

@@ -17,6 +17,7 @@ ios=modules/mpv-player/ios
 player=$ios/NativePlayer
 sources=(
   $ios/Logger.swift
+  $ios/MpvLoadFailure.swift
   $ios/PlayerEngineProtocols.swift
   modules/network-session/ios/HeaderScope.swift
   modules/network-session/ios/RedirectHeaderGuard.swift

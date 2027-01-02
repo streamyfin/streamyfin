@@ -54,10 +54,14 @@ import { scaleSize } from "@/utils/scaleSize";
 let mockLanguage = SPEC_LANGUAGE;
 jest.mock("react-i18next", () => {
   const actual = jest.requireActual("react-i18next");
+  // One `t` for every render, as react-i18next keeps it. It says the count.
+  const t = (key: string, options?: { count?: number }) =>
+    options?.count === undefined ? key : `${options.count} ${key}`;
   return {
     ...actual,
     useTranslation: () => ({
       ...actual.useTranslation(),
+      t,
       i18n: { language: mockLanguage },
     }),
   };
@@ -478,10 +482,10 @@ test("sorts an opened box set by what its movies have", async () => {
   );
   expect(labels).toEqual(
     expect.arrayContaining([
-      "Critics Rating",
-      "Date Played",
-      "Premiere Date",
-      "Runtime",
+      "library.sort_options.critics_rating",
+      "library.sort_options.date_played",
+      "library.sort_options.premiere_date",
+      "library.sort_options.runtime",
     ]),
   );
 });
@@ -714,8 +718,8 @@ test("opens each TV filter on its picks, after all", async () => {
     "2021",
   ]);
   expect(await offered("library.filters.sort_order")).toEqual([
-    "Descending",
-    "Ascending",
+    "library.filters.desc",
+    "library.filters.asc",
   ]);
 });
 
@@ -730,7 +734,7 @@ test.each(["__all__", "__match_all__", "matchAll"])(
 
     expect(store.get(genreFilterAtom)).toEqual([name]);
     expect(store.get(matchAllAtom)).toEqual([]);
-    expect(screen.getByText("1 selected")).toBeTruthy();
+    expect(screen.getByText("1 library.filters.selected_count")).toBeTruthy();
 
     await fireEvent.press(screen.getByText("library.filters.genres"));
     await pressCard("library.filters.all");
@@ -982,7 +986,7 @@ test("counts a sort as in use once it is not the collection's own", async () => 
   expect(used()).toEqual([]);
 
   await pickSort(SortByOption.Runtime);
-  expect(used()).toEqual(["Runtime"]);
+  expect(used()).toEqual(["library.sort_options.runtime"]);
 
   await pickSort(SortByOption.PremiereDate);
   expect(used()).toEqual([]);

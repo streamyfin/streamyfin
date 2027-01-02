@@ -37,10 +37,12 @@ import {
   useJellyfin,
   userAtom,
 } from "@/providers/JellyfinProvider";
-import { type CustomHeader, usableCustomHeaders } from "@/utils/customHeaders";
+import { type CustomHeader, typedHeaders } from "@/utils/customHeaders";
+import { expectedErrorMessage } from "@/utils/errors";
 import {
   type CheckedServer,
   checkJellyfinServer,
+  HeaderNotSentError,
   HttpNotTriedError,
   RedirectedElsewhereError,
   ServerTooOldError,
@@ -119,8 +121,7 @@ export const Login: React.FC = () => {
   // overwrite a saved server's working headers. Clearing them is done from
   // Settings → Network.
   const [pendingHeaders, setPendingHeaders] = useState<CustomHeader[]>([]);
-  const usableHeaders = usableCustomHeaders(pendingHeaders);
-  const connectHeaders = usableHeaders.length > 0 ? usableHeaders : undefined;
+  const connectHeaders = typedHeaders(pendingHeaders);
 
   const { showModal, hideModal, isVisible: sheetVisible } = useGlobalModal();
   // A sheet opened before a link still writes its rows as it closes, once the
@@ -350,6 +351,11 @@ export const Login: React.FC = () => {
             t("login.connection_failed"),
             t("login.https_answered_http_not_tried"),
           );
+        } else if (e instanceof HeaderNotSentError) {
+          Alert.alert(
+            t("login.connection_failed"),
+            t("custom_headers.not_sent", { name: e.header }),
+          );
         } else if (e instanceof RedirectedElsewhereError) {
           Alert.alert(
             t("login.connection_failed"),
@@ -465,11 +471,14 @@ export const Login: React.FC = () => {
       // Jellyfin refuses to start one with a 401 while it is turned off.
       Alert.alert(
         t("login.error_title"),
-        axios.isAxiosError(error) && error.response?.status === 401
-          ? t("companion_login.error_quick_connect_disabled", {
-              server: serverName || api?.basePath,
-            })
-          : t("login.failed_to_initiate_quick_connect"),
+        expectedErrorMessage(
+          error,
+          axios.isAxiosError(error) && error.response?.status === 401
+            ? t("companion_login.error_quick_connect_disabled", {
+                server: serverName || api?.basePath,
+              })
+            : t("login.failed_to_initiate_quick_connect"),
+        ),
       );
     } finally {
       startingRef.current = false;
@@ -661,9 +670,9 @@ export const Login: React.FC = () => {
                 </Text>
                 <View className='flex flex-row items-center'>
                   <Text className='text-xs text-neutral-400 mr-1'>
-                    {usableHeaders.length > 0
+                    {connectHeaders
                       ? t("custom_headers.header_count", {
-                          count: usableHeaders.length,
+                          count: connectHeaders.length,
                         })
                       : t("custom_headers.source_none")}
                   </Text>

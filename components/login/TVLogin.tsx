@@ -15,9 +15,11 @@ import { useTVMenuKeyInterception } from "@/hooks/useTVBackPress";
 import { apiAtom, useJellyfin, userAtom } from "@/providers/JellyfinProvider";
 import { selectedTVServerAtom } from "@/utils/atoms/selectedTVServer";
 import type { CustomHeader } from "@/utils/customHeaders";
+import { expectedErrorMessage } from "@/utils/errors";
 import {
   type CheckedServer,
   checkJellyfinServer,
+  HeaderNotSentError,
   HttpNotTriedError,
   RedirectedElsewhereError,
   ServerTooOldError,
@@ -284,6 +286,13 @@ export const TVLogin: React.FC = () => {
           );
           return;
         }
+        if (error instanceof HeaderNotSentError) {
+          Alert.alert(
+            t("login.connection_failed"),
+            t("custom_headers.not_sent", { name: error.header }),
+          );
+          return;
+        }
         if (error instanceof RedirectedElsewhereError) {
           Alert.alert(
             t("login.connection_failed"),
@@ -430,10 +439,10 @@ export const TVLogin: React.FC = () => {
           selectedAccount.username,
           password,
         );
-      } catch {
+      } catch (error) {
         Alert.alert(
           t("login.connection_failed"),
-          t("login.invalid_username_or_password"),
+          expectedErrorMessage(error, t("login.invalid_username_or_password")),
           [
             {
               text: t("common.ok"),
@@ -625,11 +634,14 @@ export const TVLogin: React.FC = () => {
       // Jellyfin refuses to start one with a 401 while it is turned off.
       Alert.alert(
         t("login.error_title"),
-        axios.isAxiosError(error) && error.response?.status === 401
-          ? t("companion_login.error_quick_connect_disabled", {
-              server: serverName || api?.basePath,
-            })
-          : t("login.failed_to_initiate_quick_connect"),
+        expectedErrorMessage(
+          error,
+          axios.isAxiosError(error) && error.response?.status === 401
+            ? t("companion_login.error_quick_connect_disabled", {
+                server: serverName || api?.basePath,
+              })
+            : t("login.failed_to_initiate_quick_connect"),
+        ),
       );
     } finally {
       if (start === startRef.current) startingRef.current = false;

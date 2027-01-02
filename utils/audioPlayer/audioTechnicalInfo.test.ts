@@ -49,17 +49,23 @@ describe("audioTechnicalLines", () => {
     [
       "a file played as it is",
       media(),
-      [codec, bitrate, sampleRate, size, method("Direct Play")],
+      [
+        codec,
+        bitrate,
+        sampleRate,
+        size,
+        method("player.technical_info.direct_play"),
+      ],
     ],
     [
       "a transcode",
       media({}, true),
-      [codec, bitrate, sampleRate, size, method("Transcoding")],
+      [codec, bitrate, sampleRate, size, method("home.downloads.transcoding")],
     ],
     [
       "a file with no bitrate, whose line is left out",
       media({ BitRate: null }),
-      [codec, sampleRate, size, method("Direct Play")],
+      [codec, sampleRate, size, method("player.technical_info.direct_play")],
     ],
     ["a track the server has not described", undefined, []],
     [
@@ -80,7 +86,7 @@ describe("audioTechnicalLines", () => {
       bitrate,
       sampleRate,
       size,
-      method("Direct Play"),
+      method("player.technical_info.direct_play"),
     ]);
   });
 });

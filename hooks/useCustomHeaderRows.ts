@@ -1,5 +1,10 @@
 import { useCallback, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import type { CustomHeader } from "@/utils/customHeaders";
+import {
+  refusedInHeaderName,
+  refusedInHeaderValue,
+} from "@/utils/customHeaders/normalize";
 
 const createRowId = () =>
   `header-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -14,15 +19,16 @@ interface UseCustomHeaderRowsProps {
 
 /**
  * The row bookkeeping behind the header editors — stable React keys, the edit
- * operations, and when a change is persisted. Shared by the mobile
- * `CustomHeaderList` and `TVCustomHeaderEditor`, which differ only in how a row
- * is drawn.
+ * operations, when a change is persisted, and what is wrong with a field.
+ * Shared by the mobile `CustomHeaderList` and the TV's two editors, which
+ * differ only in how a row is drawn.
  */
 export function useCustomHeaderRows({
   headers,
   onChange,
   onCommit,
 }: UseCustomHeaderRowsProps) {
+  const { t } = useTranslation();
   // Rows are identified by position, which changes as rows are added and
   // removed; a parallel id list keeps React keys stable across those edits.
   const rowIdsRef = useRef<string[]>([]);
@@ -102,8 +108,9 @@ export function useCustomHeaderRows({
 
   const appendRows = useCallback(
     (added: CustomHeader[]) => {
-      rowIdsRef.current.push(...added.map(() => createRowId()));
-      const next = [...headers, ...added];
+      const rows = added.map((row) => ({ ...row, rowId: createRowId() }));
+      rowIdsRef.current.push(...rows.map(({ rowId }) => rowId));
+      const next = [...headers, ...rows];
       onChange(next);
       commit(next);
     },
@@ -114,8 +121,17 @@ export function useCustomHeaderRows({
     if (dirtyRef.current) commit(headers);
   }, [headers, commit]);
 
+  /** What to say under a field that holds a character no request can carry. */
+  const problemOf = (index: number, field: "key" | "value") => {
+    const { key, value } = headers[index];
+    const character =
+      field === "key" ? refusedInHeaderName(key) : refusedInHeaderValue(value);
+    return character && t("custom_headers.refused_character", { character });
+  };
+
   return {
     rowIds: rowIdsRef.current,
+    problemOf,
     updateRow,
     updateRows,
     removeRow,

@@ -96,7 +96,8 @@ export function useDownloadOperations({
 
       const reportFailure = (error: unknown) => {
         toast.error(t("home.downloads.toasts.failed_to_start_download"), {
-          description: error instanceof Error ? error.message : "Unknown error",
+          description:
+            error instanceof Error ? error.message : t("common.unknown_error"),
         });
         return error;
       };
@@ -292,7 +293,7 @@ export function useDownloadOperations({
           ? t("common.movies")
           : itemType === "Episode"
             ? t("common.episodes")
-            : itemType;
+            : t("library.item_types.items");
 
       toast.success(
         t("home.downloads.toasts.files_deleted_by_type", {

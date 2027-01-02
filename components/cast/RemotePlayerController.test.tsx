@@ -1955,11 +1955,15 @@ describe("technical info from the remote player", () => {
     );
     expect(mockPlayer.technicalInfoUpdates[0]).toEqual(
       expect.arrayContaining([
-        { label: "player.technical_info.play_method", value: "Transcoding" },
+        {
+          label: "player.technical_info.play_method",
+          value: "home.downloads.transcoding",
+        },
         { label: "player.technical_info.video_codec", value: "H.264" },
         {
           label: "player.technical_info.transcode_reasons",
-          value: "Bitrate exceeds limit",
+          value:
+            "item_card.download.transcode_reasons.container_bitrate_exceeds_limit",
         },
       ]),
     );
@@ -1994,7 +1998,12 @@ describe("technical info from the remote player", () => {
 
     await waitFor(() =>
       expect(mockPlayer.technicalInfoUpdates).toEqual([
-        [{ label: "player.technical_info.play_method", value: "Transcoding" }],
+        [
+          {
+            label: "player.technical_info.play_method",
+            value: "home.downloads.transcoding",
+          },
+        ],
       ]),
     );
     // The local log is exported to public issues: the failed request's headers stay out of it.

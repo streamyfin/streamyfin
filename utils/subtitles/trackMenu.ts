@@ -9,6 +9,7 @@
  * its own selection behaviour.
  */
 import type { MediaStream } from "@jellyfin/sdk/lib/generated-client";
+import { t } from "i18next";
 import type { DownloadedItem } from "@/providers/Downloads/types";
 import {
   compareTracksForMenu,
@@ -62,7 +63,9 @@ export interface LocalSubtitleFile {
 }
 
 const defaultLabel = (stream: MediaStream): string =>
-  stream.DisplayTitle || streamLanguageName(stream) || `Track ${stream.Index}`;
+  stream.DisplayTitle ||
+  streamLanguageName(stream) ||
+  t("common.track_number", { number: stream.Index });
 
 /**
  * Under transcoding these are burned into the video by the server. Both

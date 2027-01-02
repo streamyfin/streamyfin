@@ -7,6 +7,7 @@ import {
   type CustomHeader,
   hasHeaders,
   normalizeCustomHeaders,
+  refusedHeaderName,
 } from "@/utils/customHeaders";
 import { writeInfoLog, writeToLog } from "@/utils/log";
 import {
@@ -34,6 +35,19 @@ export class HttpNotTriedError extends Error {
   constructor() {
     super("https answered, http not tried");
     this.name = "HttpNotTriedError";
+  }
+}
+
+/**
+ * Thrown when a custom header holds a character no request can carry: at once
+ * when it was just typed, and for a saved one when the server could not be used
+ * without it. A gateway that wants it refuses the app, and nothing else would
+ * say why.
+ */
+export class HeaderNotSentError extends Error {
+  constructor(readonly header: string) {
+    super("a custom header was not sent");
+    this.name = "HeaderNotSentError";
   }
 }
 
@@ -174,6 +188,9 @@ function describeProbeFailure(error: string, host: string): string {
  * @throws HttpNotTriedError when https answered wrong and http was left out.
  * @throws RedirectedElsewhereError in place of either failure, when a redirect
  * had led to another server.
+ * @throws HeaderNotSentError when a typed header cannot be sent, or in place of
+ * any of these failures but the first when a saved one was left out: the
+ * redirect can then be the gateway's own, to its sign-in page.
  */
 export async function checkJellyfinServer(
   input: string,
@@ -181,6 +198,9 @@ export async function checkJellyfinServer(
   probeTimeoutMs: number = PROBE_TIMEOUT_MS,
   { isWanted = () => true, typedFirst = false }: CheckOptions = {},
 ): Promise<CheckedServer | undefined> {
+  const refused = refusedHeaderName(customHeaders);
+  if (refused) throw new HeaderNotSentError(refused);
+
   const trimmed = input.trim();
   const typedScheme = /^(https?):\/\//i.exec(trimmed)?.[1]?.toLowerCase();
   const host = trimmed.replace(/^https?:\/\//i, "");
@@ -218,6 +238,7 @@ export async function checkJellyfinServer(
   // that never ends).
   let httpsRefused = false;
   let withHeaders = false;
+  let notSent: string | undefined;
   // Where the first redirect to another server led. The root is a guess, so
   // where it leads only counts when the address as typed leads nowhere.
   let redirectedTo: string | undefined;
@@ -248,10 +269,11 @@ export async function checkJellyfinServer(
           "Server check: https answered, http not tried with custom headers",
           typed,
         );
-        if (httpsRefused && !redirectedTo && !rootRedirectedTo)
+        if (httpsRefused && !notSent && !redirectedTo && !rootRedirectedTo)
           throw new HttpNotTriedError();
         break;
       }
+      notSent ??= refusedHeaderName(sentHeaders);
       const infoUrl = `${url}${INFO_PATH}`;
       const response = await fetchProbe(infoUrl, abort.signal, headers);
       answered = url.startsWith("https://");
@@ -339,7 +361,12 @@ export async function checkJellyfinServer(
 
   // Environmental (wrong address, server down), not an app defect — local
   // log only.
-  writeToLog("WARN", "Server check: no protocol worked", typed);
+  writeToLog("WARN", "Server check: no protocol worked", {
+    ...typed,
+    // Not which one: its name can hold a secret, pasted there with it.
+    ...(notSent && { headerNotSent: true }),
+  });
+  if (notSent) throw new HeaderNotSentError(notSent);
   const elsewhere = redirectedTo ?? rootRedirectedTo;
   if (elsewhere) throw new RedirectedElsewhereError(elsewhere);
   return undefined;

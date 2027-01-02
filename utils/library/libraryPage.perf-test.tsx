@@ -12,10 +12,17 @@ import { stubReactNative } from "@/test-utils/reactNative";
 // app/(auth)/(tabs)/(libraries,pinned)/[libraryId].tsx: a spec under app/ would
 // become a route. The screen, its queries and the poster cards are real.
 
-jest.mock("@/utils/atoms/settings", () => ({
-  ...jest.requireActual("@/utils/atoms/settings"),
-  ...jest.requireActual("@/test-utils/settings").makeSettingsModule(),
-}));
+// The display size sets how many posters fit in a row (COLUMNS), so it is pinned
+// here: the grid measured stays the same when the app's default moves.
+jest.mock("@/utils/atoms/settings", () => {
+  const actual = jest.requireActual("@/utils/atoms/settings");
+  return {
+    ...actual,
+    ...jest.requireActual("@/test-utils/settings").makeSettingsModule({
+      tvTypographyScale: actual.TVTypographyScale.Default,
+    }),
+  };
+});
 // The page asks the server nothing for a library id that is not a Jellyfin
 // id, so the scenario's library has a real one.
 const mockLibraryId = "f137a2dd21bbc1b99aa5c0f6bf02a805";
@@ -119,8 +126,8 @@ const stubServer = (pageSize: number) => {
   });
 };
 
-// Jest has no layout pass. Eight default 189pt posters and their gaps fit
-// between the library's horizontal insets on a 1080p TV.
+// Jest has no layout pass. At the display size pinned above, eight 189pt posters
+// and their gaps fit between the library's horizontal insets on a 1080p TV.
 const COLUMNS = 8;
 const ROW_HEIGHT = 360;
 const HEADER_HEIGHT = 160;

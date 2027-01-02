@@ -78,6 +78,7 @@ import {
   getAccountCredential,
   getCredentialOrForgetAccount,
   getServerAccounts,
+  getUnsentHeaderName,
   hashPIN,
   makeServerHeadersReadableWhileLocked,
   migrateToMultiAccount,
@@ -423,7 +424,12 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
       (error) => {
         // A request sent before the session was left can come back after the
         // next one is in, through this interceptor still.
-        if (endsSession(error) && !leftTokensRef.current.has(token)) {
+        // Nor is a gateway's answer to a header left out an expiry: Home says so.
+        if (
+          endsSession(error) &&
+          !leftTokensRef.current.has(token) &&
+          !getUnsentHeaderName(api.basePath)
+        ) {
           handleSessionExpired();
         }
         return Promise.reject(error);
@@ -443,8 +449,25 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
     };
   }, [deviceId]);
 
+  // Called first by whatever signs in, when the server refused it. While a
+  // header is left out, a 401 or a 403 comes from its gateway as far as we
+  // know, not from Jellyfin: nothing the user typed or saved is to blame.
+  const throwIfHeaderNotSent = useCallback(
+    (error: unknown, serverUrl: string) => {
+      const status = axios.isAxiosError(error) && error.response?.status;
+      if (status !== 401 && status !== 403) return;
+      const name = getUnsentHeaderName(serverUrl);
+      if (name) {
+        throw markExpectedError(
+          new Error(t("custom_headers.not_sent", { name })),
+        );
+      }
+    },
+    [t],
+  );
+
   const {
-    initiateQuickConnect,
+    initiateQuickConnect: requestQuickConnect,
     stopQuickConnectPolling,
     isQuickConnectApproved,
     quickConnectStatus,
@@ -464,6 +487,15 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
       await refreshStreamyfinPluginSettings();
     },
   });
+
+  const initiateQuickConnect = useCallback(async () => {
+    try {
+      return await requestQuickConnect();
+    } catch (error) {
+      if (api) throwIfHeaderNotSent(error, api.basePath);
+      throw error;
+    }
+  }, [api, requestQuickConnect, throwIfHeaderNotSent]);
 
   useEffect(() => {
     (async () => {
@@ -721,6 +753,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
             : "ERROR",
           `Login failed against ${api.basePath}: ${describeRequestError(error)}`,
         );
+        throwIfHeaderNotSent(error, api.basePath);
         if (axios.isAxiosError(error)) {
           // What's thrown from here is only a translated message for the
           // login form, so it's marked expected to keep it out of Sentry's
@@ -970,6 +1003,8 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
             error.response?.status === 401 ||
             error.response?.status === 403
           ) {
+            // The token is kept until the header is corrected.
+            throwIfHeaderNotSent(error, serverUrl);
             await deleteAccountCredential(serverUrl, userId);
             throw markExpectedError(new Error(t("server.session_expired")));
           }
@@ -1043,6 +1078,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
               : "ERROR",
             `Login (saved server) failed against ${serverUrl}: ${describeRequestError(error)}`,
           );
+          throwIfHeaderNotSent(error, serverUrl);
           throw error;
         });
 
@@ -1098,10 +1134,6 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
         // the server does not answer.
         await refreshStreamyfinPluginSettings();
       }
-    },
-    onError: (error) => {
-      console.error("Password login failed:", error);
-      throw error;
     },
   });
 

@@ -11,6 +11,7 @@ import {
   updateIntegrationHeaderConfig,
 } from "./integrations";
 import { secureCustomHeaderMetadata } from "./secureValues";
+import type { CustomHeader } from "./types";
 
 const header = (key: string, value: string) => ({ key, value, enabled: true });
 
@@ -152,4 +153,43 @@ describe("makeIntegrationHeadersReadableWhileLocked", () => {
 
     expect(storage.getString("custom_headers_config_seerr")).toBe(config);
   });
+});
+
+// The same rule as for the server's own headers.
+test("an integration does not save a header that cannot be sent", () => {
+  clearMmkv();
+  clearSecureStore();
+  updateIntegrationHeaderConfig(
+    "streamystats",
+    {
+      source: "custom",
+      customHeaders: [header("X-Accent", "clé"), header("X-Plain", "abc")],
+    },
+    "https://stats.example.com",
+  );
+
+  expect(getIntegrationHeaderConfig("streamystats").customHeaders).toEqual([
+    expect.objectContaining(header("X-Plain", "abc")),
+  ]);
+});
+
+test("an integration keeps a row just added when its name is spoiled", () => {
+  clearMmkv();
+  clearSecureStore();
+  const save = (row: CustomHeader) =>
+    updateIntegrationHeaderConfig(
+      "streamystats",
+      { source: "custom", customHeaders: [row] },
+      "https://stats.example.com",
+    );
+  const added = { ...header("X-Plain", "abc"), rowId: "row-1" };
+  save(added);
+  save({ ...added, key: "X-Plainé" });
+
+  expect(getIntegrationHeaderConfig("streamystats").customHeaders).toEqual([
+    expect.objectContaining(header("X-Plain", "abc")),
+  ]);
+  expect(storage.getString("custom_headers_config_streamystats")).not.toContain(
+    "row-1",
+  );
 });

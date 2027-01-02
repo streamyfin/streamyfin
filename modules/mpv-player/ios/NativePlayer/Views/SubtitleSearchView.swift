@@ -140,7 +140,7 @@ struct SubtitleSearchView: View {
 						Image(systemName: "ear")
 					}
 					if result.aiTranslated {
-						Text("AI")
+						Text(viewModel.str("aiTranslated", "AI"))
 							.font(.caption2.weight(.bold))
 					}
 				}

@@ -187,7 +187,7 @@ export const TVSubtitleResultCard = React.forwardRef<
                 },
               ]}
             >
-              <Text style={styles.flagText}>AI</Text>
+              <Text style={styles.flagText}>{t("player.ai_translated")}</Text>
             </View>
           )}
         </View>
