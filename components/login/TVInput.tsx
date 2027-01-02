@@ -10,6 +10,7 @@ import {
   type TextInputProps,
   type ViewInstance,
 } from "react-native";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { requestTVFocus } from "@/utils/requestTVFocus";
 import { scaleSize } from "@/utils/scaleSize";
@@ -72,18 +73,16 @@ export const TVInput: React.FC<TVInputProps> = ({
         style={{
           transform: [{ scale }],
           borderRadius: scaleSize(12),
-          backgroundColor: isFocused
-            ? "rgba(255,255,255,0.15)"
-            : "rgba(255,255,255,0.08)",
+          backgroundColor: isFocused ? Colors.white20 : Colors.white10,
           borderWidth: 2,
-          borderColor: isFocused ? "#FFFFFF" : "transparent",
+          borderColor: isFocused ? Colors.white : "transparent",
         }}
       >
         <TextInput
           ref={inputRef}
           testID={testID ? `${testID}-input` : undefined}
           placeholder={displayPlaceholder}
-          placeholderTextColor='rgba(255,255,255,0.35)'
+          placeholderTextColor={Colors.foregroundMuted}
           allowFontScaling={false}
           style={[
             {
@@ -91,7 +90,7 @@ export const TVInput: React.FC<TVInputProps> = ({
               // its height, which cut the top off the larger text sizes.
               minHeight: scaleSize(64),
               fontSize: typography.heading,
-              color: "#FFFFFF",
+              color: Colors.foreground,
               paddingHorizontal: scaleSize(20),
             },
             style,

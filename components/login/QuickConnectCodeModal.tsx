@@ -12,6 +12,7 @@ import { TouchableOpacity, useWindowDimensions, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
 import { toast } from "sonner-native";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
+import { Colors } from "@/constants/Colors";
 import { SHEET_MAX_HEIGHT_RATIO } from "@/constants/Values";
 import type { QuickConnectStatus } from "@/hooks/useQuickConnect";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -117,8 +118,8 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
       ref={bottomSheetModalRef}
       maxDynamicContentSize={windowHeight * SHEET_MAX_HEIGHT_RATIO}
       onChange={handleSheetChanges}
-      handleIndicatorStyle={{ backgroundColor: "white" }}
-      backgroundStyle={{ backgroundColor: "#171717" }}
+      handleIndicatorStyle={{ backgroundColor: Colors.white }}
+      backgroundStyle={{ backgroundColor: Colors.surface }}
       backdropComponent={renderBackdrop}
     >
       <BottomSheetScrollView
@@ -129,17 +130,17 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
         }}
       >
         <View>
-          <Text className='font-bold text-2xl text-neutral-100'>
+          <Text className='font-bold text-2xl text-foreground'>
             {t("login.quick_connect")}
           </Text>
           {showCode ? (
             <>
               <TouchableOpacity
-                className='mt-6 p-6 border border-neutral-800 rounded-xl bg-neutral-900 flex flex-row items-center justify-center'
+                className='mt-6 p-6 border border-surface-raised rounded-xl bg-surface flex flex-row items-center justify-center'
                 onPress={copyCode}
               >
                 <Text
-                  className='text-center font-bold text-5xl text-neutral-100'
+                  className='text-center font-bold text-5xl text-foreground'
                   style={{ letterSpacing: 10 }}
                 >
                   {shownCode}
@@ -147,31 +148,31 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
                 <Ionicons
                   name='copy-outline'
                   size={22}
-                  color='white'
+                  color={Colors.foreground}
                   style={{ opacity: 0.4, marginLeft: 16 }}
                 />
               </TouchableOpacity>
-              <Text className='mt-2 text-neutral-500 text-center text-xs'>
+              <Text className='mt-2 text-foreground-muted text-center text-xs'>
                 {t("login.tap_code_to_copy")}
               </Text>
-              <Text className='mt-3 mb-5 text-neutral-400 text-center px-4'>
+              <Text className='mt-3 mb-5 text-foreground-muted text-center px-4'>
                 {t("login.quick_connect_instructions")}
               </Text>
               {shownCode && serverUrl && (
-                <View className='mb-5 border border-neutral-800 rounded-xl overflow-hidden'>
+                <View className='mb-5 border border-surface-raised rounded-xl overflow-hidden'>
                   <TouchableOpacity
                     accessibilityRole='button'
                     accessibilityState={{ expanded: qrExpanded }}
                     onPress={() => setQrExpanded((expanded) => !expanded)}
                     className='p-4 flex-row items-center justify-between'
                   >
-                    <Text className='text-neutral-100'>
+                    <Text className='text-foreground'>
                       {t("login.qr_code")}
                     </Text>
                     <Ionicons
                       name={qrExpanded ? "chevron-up" : "chevron-down"}
                       size={20}
-                      color='white'
+                      color={Colors.foreground}
                     />
                   </TouchableOpacity>
                   {qrExpanded && (
@@ -180,13 +181,13 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
                         <QRCode
                           value={quickConnectPairingUrl(serverUrl, shownCode)}
                           size={QR_CODE_SIZE}
-                          color='#000000'
-                          backgroundColor='#FFFFFF'
+                          color={Colors.black}
+                          backgroundColor={Colors.white}
                         />
                       </View>
                       {/* Over http the camera would open the web client and
                       have the password typed in clear, as on TV. */}
-                      <Text className='mt-3 text-neutral-400 text-center'>
+                      <Text className='mt-3 text-foreground-muted text-center'>
                         {/^https:\/\//i.test(serverUrl)
                           ? t("pairing.scan_quick_connect")
                           : t("pairing.scan_with_app")}
@@ -197,7 +198,7 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
               )}
             </>
           ) : (
-            <Text className='mt-6 mb-5 text-neutral-400 text-center px-4'>
+            <Text className='mt-6 mb-5 text-foreground-muted text-center px-4'>
               {disabled
                 ? t("companion_login.error_quick_connect_disabled", {
                     server: serverName,
