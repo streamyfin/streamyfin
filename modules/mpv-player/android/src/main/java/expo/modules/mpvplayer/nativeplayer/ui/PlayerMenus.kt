@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LibraryAdd
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PersonSearch
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.DropdownMenu
@@ -536,6 +537,27 @@ fun MoreMenu(
                     expanded = false
                 }
             )
+
+            // Who's on screen
+            viewModel.onScreenPeople?.takeIf { it.canName }?.let { people ->
+                DropdownMenuItem(
+                    text = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.PersonSearch, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(viewModel.strings.get("onScreenPeople"))
+                            if (people.isEnabled) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                ChosenCheck()
+                            }
+                        }
+                    },
+                    onClick = {
+                        viewModel.toggleOnScreenPeople()
+                        expanded = false
+                    }
+                )
+            }
 
             if (viewModel.capabilities.technicalInfo) {
                 // Technical Info

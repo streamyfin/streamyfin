@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,6 +35,7 @@ import androidx.tv.material3.Text
 import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
 import expo.modules.mpvplayer.nativeplayer.TvFocusZone
 import expo.modules.mpvplayer.nativeplayer.deriveTvFocusZone
+import expo.modules.mpvplayer.nativeplayer.onscreen.OnScreenPeoplePanel
 
 @Composable
 fun TvPlayerScreen(
@@ -111,7 +113,13 @@ fun TvPlayerScreen(
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     // Top: Metadata Header
-                    TvMetadataHeader(viewModel = viewModel)
+                    // Side by side: a long title ends where the names begin.
+                    Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                        Box(modifier = Modifier.weight(1f)) { TvMetadataHeader(viewModel = viewModel) }
+                        if (viewModel.controlsVisible && !viewModel.isScrubbing) {
+                            viewModel.onScreenPeople?.let { OnScreenPeoplePanel(it.listed, viewModel.imageHeaders) }
+                        }
+                    }
 
                     // Bottom: Controls Row + Transport Bar
                     Column(

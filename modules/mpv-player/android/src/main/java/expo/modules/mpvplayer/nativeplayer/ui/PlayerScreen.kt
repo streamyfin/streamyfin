@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -26,6 +27,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
+import expo.modules.mpvplayer.nativeplayer.onscreen.OnScreenPeopleStrip
 
 @Composable
 fun PlayerScreen(
@@ -34,8 +36,11 @@ fun PlayerScreen(
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isCompact = maxWidth < 500.dp
+        val isUpright = maxHeight > maxWidth
         // Upright, the sliders stand closer to the edges: the transport between them needs the width.
         val sliderInset = if (isCompact) 12.dp else 20.dp
+        val transport = if (isCompact && viewModel.hasEpisodeTransport) CompactEpisodeTransport else TransportStyle()
+        val screenHeight = maxHeight
 
         // Layer 1: Gesture plane (full screen touch and gesture handling)
         GesturePlane(viewModel = viewModel)
@@ -82,21 +87,33 @@ fun PlayerScreen(
             exit = fadeOut()
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                PlayerTopBar(
-                    viewModel = viewModel,
-                    compact = isCompact,
-                    onPipClick = onPipClick,
+                Column(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .windowInsetsPadding(
                             WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
                         )
-                )
+                ) {
+                    PlayerTopBar(viewModel = viewModel, compact = isCompact, onPipClick = onPipClick)
+                    // The subtitle size panel and the technical info take the same place.
+                    if (!viewModel.isScrubbing && !viewModel.showSubtitleScaleOverlay && !viewModel.showTechnicalInfo) {
+                        viewModel.onScreenPeople?.let {
+                            OnScreenPeopleStrip(
+                                people = it.listed,
+                                headers = viewModel.imageHeaders,
+                                // The transport stands in the middle of the screen.
+                                keepsFree = (screenHeight + transport.play) / 2,
+                                // On its side the sliders come up beside a second row.
+                                modifier = Modifier.padding(horizontal = if (isUpright) 20.dp else sliderInset + 42.dp),
+                            )
+                        }
+                    }
+                }
 
                 val hasSliders = viewModel.uiOptions.showVolumeSlider || viewModel.uiOptions.showBrightnessSlider
                 CenterControls(
                     viewModel = viewModel,
-                    style = if (isCompact && viewModel.hasEpisodeTransport) CompactEpisodeTransport else TransportStyle(),
+                    style = transport,
                     modifier = Modifier
                         .align(Alignment.Center)
                         .windowInsetsPadding(

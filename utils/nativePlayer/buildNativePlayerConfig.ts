@@ -855,11 +855,8 @@ export async function buildNativePlayerConfig(params: {
           const headers = getJellyfinHeaders(api?.basePath);
           return hasHeaders(headers) ? headers : undefined;
         })(),
-    // The faces are found and compared by the Apple player only.
-    people:
-      api && !offline && Platform.OS === "ios"
-        ? buildOnScreenPeople(item, api)
-        : undefined,
+    // A download has no portraits to compare the faces with.
+    people: api && !offline ? buildOnScreenPeople(item, api) : undefined,
     chapters:
       item.Chapters?.map((c) => ({
         name: c.Name ?? undefined,

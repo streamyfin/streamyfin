@@ -54,6 +54,9 @@ import expo.modules.mpvplayer.nativeplayer.engine.ExoPlayerEngine
 import expo.modules.mpvplayer.nativeplayer.engine.NativeEngineKind
 import expo.modules.mpvplayer.nativeplayer.engine.PlayerEngine
 import expo.modules.mpvplayer.nativeplayer.engine.RenderingEngine
+import expo.modules.mpvplayer.nativeplayer.onscreen.OnScreenPeopleModel
+import expo.modules.mpvplayer.nativeplayer.onscreen.PictureArea
+import expo.modules.mpvplayer.nativeplayer.onscreen.PictureCopier
 import expo.modules.mpvplayer.nativeplayer.ui.PlayerScreen
 import expo.modules.mpvplayer.nativeplayer.ui.PlayerTheme
 import expo.modules.mpvplayer.nativeplayer.ui.tv.TvPlayerScreen
@@ -286,6 +289,7 @@ class NativePlayerSession(
 
                 // Setup Overlay Views on MainActivity
                 setupOverlay(activity, config, isTv)
+                nameOnScreenPeople(activity)
                 // Before the promise answers: JS then sends what it learns next (next episode, episode list,
                 // segments, SyncPlay group), and a config applied once the engine started erased it.
                 viewModel.apply(config)
@@ -488,6 +492,21 @@ class NativePlayerSession(
             }
             setupPiP(activity, config.ui.allowPip)
         }
+    }
+
+    private fun nameOnScreenPeople(activity: Activity) {
+        val model = OnScreenPeopleModel.of(activity) ?: return
+        val copier = PictureCopier()
+        model.picture = { surfaceView?.let { copier.copy(it, videoAreaIn(it)) } }
+        viewModel.nameOnScreenPeople(model)
+    }
+
+    /** mpv draws the bars around the video too; ExoPlayer's surface is the video and nothing else. */
+    private fun videoAreaIn(view: SurfaceView): PictureArea? {
+        if (!viewModel.isMpvEngine) return null
+        val surface = view.holder.surfaceFrame
+        return PictureArea.of(
+            surface.width(), surface.height(), viewModel.videoWidth, viewModel.videoHeight, viewModel.isZoomedToFill)
     }
 
     /**

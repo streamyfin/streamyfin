@@ -8,4 +8,4 @@ swiftc -module-cache-path "$test_dir/modules" \
   modules/mpv-player/ios/OnScreen/OnScreenMatch.swift \
   tests/native/OnScreenMatchTests.swift \
   -o "$test_dir/test"
-"$test_dir/test"
+"$test_dir/test" tests/native/Fixtures/on-screen-match.json

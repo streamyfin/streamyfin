@@ -39,6 +39,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.tv.material3.Border
 import androidx.tv.material3.ListItem
 import androidx.tv.material3.ListItemDefaults
+import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
@@ -480,6 +481,8 @@ private fun SpeedMenu(viewModel: PlayerViewModel) {
 @Composable
 private fun MoreMenu(viewModel: PlayerViewModel) {
     val firstFocus = remember { FocusRequester() }
+    // For as long as the menu is open: a row that goes takes the focus with it, and the remote goes dead.
+    val onScreenPeople = remember { viewModel.onScreenPeople?.takeIf { it.canName } }
 
     LaunchedEffect(Unit) {
         try { firstFocus.requestFocus() } catch (_: Exception) {}
@@ -497,6 +500,16 @@ private fun MoreMenu(viewModel: PlayerViewModel) {
                 onClick = { viewModel.toggleZoomToFill() },
                 modifier = Modifier.focusRequester(firstFocus)
             )
+        }
+
+        onScreenPeople?.let { people ->
+            item {
+                TvMenuRow(
+                    label = viewModel.str("onScreenPeople"),
+                    selected = people.isEnabled,
+                    onClick = { viewModel.toggleOnScreenPeople() }
+                )
+            }
         }
 
         item {
@@ -531,7 +544,8 @@ private fun TvMenuRow(
                 Icon(
                     imageVector = Icons.Filled.Check,
                     contentDescription = null,
-                    tint = Color.White,
+                    // The row's own: white on the white of a focused row, the check was gone.
+                    tint = LocalContentColor.current,
                     modifier = Modifier.size(20.dp)
                 )
             }

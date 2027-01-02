@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -115,7 +116,8 @@ fun RemoteImage(
     modifier: Modifier = Modifier,
     headers: Map<String, String>? = null,
     contentDescription: String? = null,
-    contentScale: ContentScale = ContentScale.Crop
+    contentScale: ContentScale = ContentScale.Crop,
+    alignment: Alignment = Alignment.Center
 ) {
     val images = RemoteImageLoader.of(LocalContext.current)
     var bitmap by remember(url) { mutableStateOf<Bitmap?>(null) }
@@ -131,6 +133,7 @@ fun RemoteImage(
                 bitmap = bmp.asImageBitmap(),
                 contentDescription = contentDescription,
                 contentScale = contentScale,
+                alignment = alignment,
                 modifier = Modifier.fillMaxSize()
             )
         }

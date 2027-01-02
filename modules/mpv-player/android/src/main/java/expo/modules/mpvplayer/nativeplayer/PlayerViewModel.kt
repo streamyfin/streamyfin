@@ -26,6 +26,7 @@ import expo.modules.mpvplayer.nativeplayer.remote.EpisodeNeighbours
 import expo.modules.mpvplayer.nativeplayer.remote.PreviousAction
 import expo.modules.mpvplayer.nativeplayer.remote.previousAction
 import expo.modules.mpvplayer.nativeplayer.engine.technicalInfoOf
+import expo.modules.mpvplayer.nativeplayer.onscreen.OnScreenPeopleModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -326,12 +327,30 @@ class PlayerViewModel : PlayerEngine.Delegate {
     var monoAudioEnabled by mutableStateOf(false)
 
     // MARK: - UI State
-    var controlsVisible by mutableStateOf(true)
+    private var controlsShown by mutableStateOf(true)
+    var controlsVisible: Boolean
+        get() = controlsShown
+        set(value) {
+            controlsShown = value
+            updateOnScreenPeople()
+        }
     var controlsLocked by mutableStateOf(false)
     var unlockButtonRevealed by mutableStateOf(false)
     var volumeSliderRevealed by mutableStateOf(false)
     var brightnessSliderRevealed by mutableStateOf(false)
-    var isScrubbing by mutableStateOf(false)
+    private var scrubActive by mutableStateOf(false)
+    var isScrubbing: Boolean
+        get() = scrubActive
+        set(value) {
+            scrubActive = value
+            updateOnScreenPeople()
+        }
+
+    /** Who is on screen, looked for while the controls are up. Null without a picture here, or on too small a device. */
+    internal var onScreenPeople by mutableStateOf<OnScreenPeopleModel?>(null)
+        private set
+    var imageHeaders by mutableStateOf<Map<String, String>?>(null)
+        private set
     var scrubPosition by mutableDoubleStateOf(0.0)
     var showTechnicalInfo by mutableStateOf(false)
     var showEpisodeList by mutableStateOf(false)
@@ -582,6 +601,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
         val previousUrl = sourceUrl
         sourceUrl = config.stream.url
         autoQuality = config.stream.autoQuality
+        imageHeaders = config.imageHeaders
+        onScreenPeople?.setPeople(config.people, newItemId, config.imageHeaders)
         chapters = config.chapters.sortedBy { it.startSec }
         segments = config.segments
         nextEpisode = config.nextEpisode
@@ -1331,6 +1352,26 @@ class PlayerViewModel : PlayerEngine.Delegate {
         scheduleAutoHide()
     }
 
+    // MARK: - Who is on screen
+    internal fun nameOnScreenPeople(model: OnScreenPeopleModel) {
+        model.position = { sessionPosition }
+        // While a film opens or seeks the position is already where it goes, and the picture still where it was.
+        model.isSettled = {
+            isReadyToSeek && !isBuffering && !isScrubbing && !isPipActive && !pendingSeekReport.isPending && !isTearingDown
+        }
+        onScreenPeople = model
+        updateOnScreenPeople()
+    }
+
+    fun toggleOnScreenPeople() {
+        onScreenPeople?.toggle()
+        scheduleAutoHide()
+    }
+
+    private fun updateOnScreenPeople() {
+        onScreenPeople?.setControlsShown(controlsVisible && !isScrubbing && !isTearingDown)
+    }
+
     // MARK: - Lock Controls & Rotation
     fun lockControls() {
         controlsLocked = true
@@ -1704,6 +1745,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
 
     fun willTeardown() {
         isTearingDown = true
+        onScreenPeople?.stop()
+        onScreenPeople = null
         unfollowCast?.invoke()
         unfollowCast = null
         onOutputSheetRequested = null
@@ -1789,6 +1832,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
             scheduleAutoHide()
         } else {
             autoHideJob?.cancel()
+            onScreenPeople?.lookNow()
         }
         onPlaybackStateSync?.invoke()
         emit?.invoke("onPlaybackStateChange", mapOf(
@@ -1814,6 +1858,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
     override fun onReadyToSeek() {
         if (isTearingDown) return
         isReadyToSeek = true
+        pendingSeekReport.settle()
         onPlaybackStateSync?.invoke()
         emit?.invoke("onPlaybackStateChange", mapOf(
             "isPaused" to !isPlaying,

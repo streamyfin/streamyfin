@@ -1154,7 +1154,7 @@ describe("buildOnScreenPeople", () => {
   });
 });
 
-// Only the Apple player finds faces, and a download has no portraits to compare them with.
+// A download has no portraits to compare the faces with.
 describe("the cast in the native player's config", () => {
   const cast: BaseItemDto["People"] = [
     { Id: "a", Name: "Ann", Type: "Actor", PrimaryImageTag: "t" },
@@ -1194,17 +1194,16 @@ describe("the cast in the native player's config", () => {
 
   afterEach(() => jest.restoreAllMocks());
 
-  it("goes along on iOS, online", async () => {
-    expect((await sentPeople())?.map((person) => person.id)).toEqual(["a"]);
-  });
+  it.each(["ios", "android"] as const)(
+    "goes along on %s, online",
+    async (os) => {
+      jest.replaceProperty(Platform, "OS", os);
+
+      expect((await sentPeople())?.map((person) => person.id)).toEqual(["a"]);
+    },
+  );
 
   it("stays behind offline", async () => {
     expect(await sentPeople({ offline: true })).toBeUndefined();
-  });
-
-  it("stays behind on Android", async () => {
-    jest.replaceProperty(Platform, "OS", "android");
-
-    expect(await sentPeople()).toBeUndefined();
   });
 });

@@ -1,80 +1,104 @@
 import CoreGraphics
 import Foundation
 
+/// Replays the cases it shares with the Android player (tests/native/Fixtures/on-screen-match.json).
 @main
 enum OnScreenMatchTests {
-	static func main() {
-		testMatching()
-		testTracker()
+	private struct Cases: Decodable {
+		struct Constants: Decodable {
+			let sameFace: Float
+			let minFaceHeight: CGFloat
+			let hold: Double
+			let interval: TimeInterval
+			let maxShown: Int
+		}
+		struct Matching: Decodable {
+			let name: String
+			let faces: [[Float]]
+			let people: [String: [Float]]
+			let found: [String]
+		}
+		struct Tracker: Decodable {
+			struct Step: Decodable {
+				let saw: [String]?
+				let at: Double?
+				let now: Double
+				let listed: [String]?
+			}
+			let name: String
+			let steps: [Step]
+		}
+		struct Alignment: Decodable {
+			let name: String
+			let points: [[CGFloat]]
+			let template: [[CGFloat]]
+			let lands: Bool
+		}
+		let constants: Constants
+		let matching: [Matching]
+		let tracker: [Tracker]
+		let alignment: [Alignment]
+	}
+
+	static func main() throws {
+		let file = URL(fileURLWithPath: CommandLine.arguments[1])
+		let cases = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: file))
+		precondition(!cases.matching.isEmpty && !cases.tracker.isEmpty && !cases.alignment.isEmpty)
+		testConstants(cases.constants)
+		cases.matching.forEach(testMatching)
+		cases.tracker.forEach(testTracker)
 		testPortraits()
-		testAlignment()
+		cases.alignment.forEach(testAlignment)
 		print("OnScreenMatch tests passed")
 	}
 
-	/// Two directions a known angle apart: their similarity is `cosine`.
-	private static func face(_ cosine: Float) -> FaceEmbedding {
-		FaceEmbedding([cosine, (1 - cosine * cosine).squareRoot()])
+	private static func testConstants(_ shared: Cases.Constants) {
+		precondition(OnScreenConstants.sameFace == shared.sameFace)
+		precondition(OnScreenConstants.minFaceHeight == shared.minFaceHeight)
+		precondition(OnScreenConstants.hold == shared.hold)
+		precondition(OnScreenConstants.interval == shared.interval)
+		precondition(OnScreenConstants.maxShown == shared.maxShown)
 	}
 
-	private static func testMatching() {
-		let ann = (id: "ann", face: face(1))
-		precondition(matchFaces([face(0.9)], to: [ann]) == ["ann"])
-		precondition(matchFaces([face(0.34)], to: [ann]).isEmpty, "a face not alike enough gets no name")
-		precondition(matchFaces([], to: [ann]).isEmpty)
-		precondition(matchFaces([face(0.9)], to: []).isEmpty)
-		precondition(matchFaces([face(0.8), face(0.95)], to: [ann]) == ["ann"], "a person is in a picture once")
-
-		// Both faces are most like Ann. The surest one is her, the other takes its next best.
-		let bo = (id: "bo", face: FaceEmbedding([0.6, 0.8]))
-		let found = matchFaces([FaceEmbedding([0.9, 0.436]), FaceEmbedding([1, 0])], to: [ann, bo])
-		precondition(found == ["ann", "bo"], "unexpected \(found)")
+	private static func testMatching(_ test: Cases.Matching) {
+		let people = test.people.sorted { $0.key < $1.key }.map { (id: $0.key, face: FaceEmbedding($0.value)) }
+		let found = matchFaces(test.faces.map(FaceEmbedding.init), to: people)
+		precondition(found == test.found, "\(test.name): \(found)")
 	}
 
-	private static func testTracker() {
+	private static func testTracker(_ test: Cases.Tracker) {
 		var tracker = OnScreenTracker()
-		tracker.saw(["ann"], at: 100, now: 100)
-		tracker.saw(["bo"], at: 102, now: 102)
-		precondition(tracker.listed(at: 102) == ["ann", "bo"], "stays over a cut")
-		tracker.saw(["bo", "ann"], at: 103, now: 103)
-		precondition(tracker.listed(at: 103) == ["ann", "bo"], "keeps the places")
-		precondition(tracker.listed(at: 107) == ["ann", "bo"])
-		precondition(tracker.listed(at: 107.1).isEmpty, "gone after the hold")
-		precondition(tracker.listed(at: 50).isEmpty, "gone after a seek back")
-		tracker.saw(["cy"], at: 50, now: 50)
-		tracker.saw(["cy", "di"], at: 48, now: 50)
-		precondition(tracker.listed(at: 50) == ["cy", "di"], "who left just before is listed after")
-		precondition(tracker.listed(at: 53) == ["cy"], "an older picture does not make a person older")
+		for step in test.steps {
+			if let saw = step.saw, let at = step.at { tracker.saw(saw, at: at, now: step.now) }
+			guard let listed = step.listed else { continue }
+			precondition(tracker.listed(at: step.now) == listed, "\(test.name), at \(step.now): \(tracker.listed(at: step.now))")
+		}
 		tracker.clear()
-		precondition(tracker.listed(at: 50).isEmpty)
-
-		// A skip under hidden controls, then a pause: the paused picture first, then those kept from before the skip.
-		tracker.saw(["ann"], at: 110, now: 110)
-		for kept in [97.0, 98, 99, 109] { tracker.saw(kept == 97 ? ["bo"] : [], at: kept, now: 110) }
-		precondition(tracker.listed(at: 110) == ["ann"], "a picture from before a skip neither removes nor adds anyone")
+		precondition(tracker.listed(at: test.steps.last?.now ?? 0).isEmpty, "\(test.name): cleared")
 	}
 
 	private static func testPortraits() {
 		let cast = ["ann", "bo", "cy"]
 		var portraits = CastPortraits()
 		precondition(portraits.missing(of: cast) == cast)
-		portraits.add(face(1), of: "ann")
+		portraits.add(FaceEmbedding([1, 0]), of: "ann")
 		portraits.add(nil, of: "bo")
 		precondition(portraits.faces.map(\.id) == ["ann"])
 		precondition(portraits.missing(of: cast) == ["cy"], "only one that never came is asked for again")
-		portraits.add(face(0.5), of: "cy")
+		portraits.add(FaceEmbedding([0, 1]), of: "cy")
 		precondition(portraits.missing(of: cast).isEmpty)
 	}
 
-	private static func testAlignment() {
+	private static func testAlignment(_ test: Cases.Alignment) {
 		guard #available(macOS 13.0, *) else { return }
-		// A square turned a quarter, doubled and moved comes back onto itself.
-		let square = [CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 0), CGPoint(x: 10, y: 10), CGPoint(x: 0, y: 10)]
-		let moved = square.map { CGPoint(x: -2 * $0.y + 50, y: 2 * $0.x + 7) }
-		guard let back = FaceFinder.alignment(of: moved, to: square) else { preconditionFailure("no alignment") }
-		for (point, target) in zip(moved, square) {
+		let points = test.points.map { CGPoint(x: $0[0], y: $0[1]) }
+		let template = test.template.map { CGPoint(x: $0[0], y: $0[1]) }
+		let back = FaceFinder.alignment(of: points, to: template)
+		precondition((back != nil) == test.lands, test.name)
+		guard let back else { return }
+		for (point, target) in zip(points, template) {
 			let landed = point.applying(back)
-			precondition(hypot(landed.x - target.x, landed.y - target.y) < 0.001, "\(landed) is not \(target)")
+			precondition(hypot(landed.x - target.x, landed.y - target.y) < 0.001, "\(test.name): \(landed) is not \(target)")
 		}
-		precondition(FaceFinder.alignment(of: [.zero, .zero], to: [.zero, .zero]) == nil, "one point has no size")
 	}
 }
