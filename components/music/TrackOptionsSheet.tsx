@@ -14,31 +14,29 @@ import React, {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  ActivityIndicator,
-  StyleSheet,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { StyleSheet, TouchableOpacity, View } from "react-native";
+import { toast } from "sonner-native";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { Text } from "@/components/common/Text";
 import { ArtworkImage } from "@/components/music/ArtworkImage";
+import { DownloadRing } from "@/components/music/DownloadRing";
 import useRouter from "@/hooks/useAppRouter";
 import { useFavorite } from "@/hooks/useFavorite";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useSheetOpenState } from "@/hooks/useSheetOpenState";
+import { useSongsDownloadState } from "@/hooks/useSongsDownloadState";
 import {
   audioStorageEvents,
   deleteTrack,
   isCached,
-  isPermanentDownloading,
-  isPermanentlyDownloaded,
 } from "@/providers/AudioStorage";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useMusicPlayer } from "@/providers/MusicPlayerProvider";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
+import { logAndCaptureError } from "@/utils/log";
 import {
-  downloadTrackPermanently,
+  downloadSongs,
+  songsDownloadError,
   trackAlbumId,
   trackArtistId,
 } from "@/utils/music/trackDownloads";
@@ -76,15 +74,15 @@ export const TrackOptionsSheet: React.FC<Props> = ({
 
   // Listen for storage events to update download status
   useEffect(() => {
-    const handleComplete = (event: { itemId: string }) => {
+    const handleChanged = (event: { itemId: string }) => {
       if (event.itemId === track?.Id) {
         setStorageUpdateCounter((c) => c + 1);
       }
     };
 
-    audioStorageEvents.on("complete", handleComplete);
+    audioStorageEvents.on("changed", handleChanged);
     return () => {
-      audioStorageEvents.off("complete", handleComplete);
+      audioStorageEvents.off("changed", handleChanged);
     };
   }, [track?.Id]);
 
@@ -98,17 +96,14 @@ export const TrackOptionsSheet: React.FC<Props> = ({
     track ?? ({ Id: "", UserData: { IsFavorite: false } } as BaseItemDto),
   );
 
-  // Check download status (storageUpdateCounter triggers re-evaluation when download completes)
-  const isAlreadyDownloaded = useMemo(
-    () => isPermanentlyDownloaded(track?.Id),
-    [track?.Id, storageUpdateCounter],
-  );
+  const {
+    isDownloaded: isAlreadyDownloaded,
+    isDownloading: isCurrentlyDownloading,
+    percent: downloadPercent,
+  } = useSongsDownloadState(track?.Id);
+  // storageUpdateCounter reads the cache again when the storage changes
   const isOnlyCached = useMemo(
     () => isCached(track?.Id),
-    [track?.Id, storageUpdateCounter],
-  );
-  const isCurrentlyDownloading = useMemo(
-    () => isPermanentDownloading(track?.Id),
     [track?.Id, storageUpdateCounter],
   );
 
@@ -176,13 +171,17 @@ export const TrackOptionsSheet: React.FC<Props> = ({
 
     setIsDownloadingTrack(true);
     try {
-      await downloadTrackPermanently(api, user.Id, track.Id);
-    } catch {
-      // Silent fail
+      const error = songsDownloadError(
+        await downloadSongs(api, user.Id, [track]),
+      );
+      if (error) toast.error(t(error));
+    } catch (error) {
+      logAndCaptureError("Starting a song download failed", error);
+      toast.error(t("home.downloads.toasts.download_failed"));
     }
     setIsDownloadingTrack(false);
     setOpen(false);
-  }, [track?.Id, api, user?.Id, isAlreadyDownloaded, setOpen]);
+  }, [track, api, user?.Id, isAlreadyDownloaded, setOpen, t]);
 
   const handleDelete = useCallback(async () => {
     if (!track?.Id) return;
@@ -368,7 +367,7 @@ export const TrackOptionsSheet: React.FC<Props> = ({
             className='flex-row items-center px-4 py-3.5'
           >
             {isCurrentlyDownloading || isDownloadingTrack ? (
-              <ActivityIndicator size={22} color='white' />
+              <DownloadRing size={22} percent={downloadPercent} />
             ) : (
               <Ionicons
                 name={

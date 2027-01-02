@@ -17,17 +17,30 @@ import { CreatePlaylistModal } from "@/components/music/CreatePlaylistModal";
 import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { PlaylistPickerSheet } from "@/components/music/PlaylistPickerSheet";
 import { TrackOptionsSheet } from "@/components/music/TrackOptionsSheet";
+import { useAlbumDownloads } from "@/hooks/useAlbumDownloads";
 import useRouter from "@/hooks/useAppRouter";
 import { useCoverPage } from "@/hooks/useCoverPage";
 import { useHeaderHasButtons } from "@/hooks/useHeaderHasButtons";
+import { useLeaveWhenGone } from "@/hooks/useLeaveWhenGone";
 import { useTracksDownload } from "@/hooks/useTracksDownload";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useMusicPlayer } from "@/providers/MusicPlayerProvider";
+import { OfflineModeProvider } from "@/providers/OfflineModeProvider";
 import { trackArtistId } from "@/utils/music/trackDownloads";
 import { runtimeTicksToMinutes } from "@/utils/time";
 
 export default function AlbumDetailScreen() {
-  const { albumId } = useLocalSearchParams<{ albumId: string }>();
+  const { albumId, offline } = useLocalSearchParams<{
+    albumId: string;
+    offline?: string;
+  }>();
+  // From the downloads screen: the album is its downloaded songs.
+  const isOffline = offline === "true";
+  const downloads = useAlbumDownloads();
+  const downloaded = isOffline
+    ? downloads.find(({ id, songs }) => id === albumId && songs.length > 0)
+    : undefined;
+  useLeaveWhenGone(isOffline && !downloaded);
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const navigation = useNavigation();
@@ -53,7 +66,7 @@ export default function AlbumDetailScreen() {
     setCreatePlaylistOpen(true);
   }, []);
 
-  const { data: album, isLoading: loadingAlbum } = useQuery({
+  const { data: serverAlbum, isLoading: loadingAlbum } = useQuery({
     queryKey: ["music-album", albumId, user?.Id],
     queryFn: async () => {
       const response = await getLibraryApi(api!).getItem({
@@ -62,10 +75,10 @@ export default function AlbumDetailScreen() {
       });
       return response.data;
     },
-    enabled: !!api && !!user?.Id && !!albumId,
+    enabled: !isOffline && !!api && !!user?.Id && !!albumId,
   });
 
-  const { data: tracks, isLoading: loadingTracks } = useQuery({
+  const { data: serverTracks, isLoading: loadingTracks } = useQuery({
     queryKey: ["music-album-tracks", albumId, user?.Id],
     queryFn: async () => {
       const response = await getLibraryApi(api!).getItems({
@@ -76,8 +89,11 @@ export default function AlbumDetailScreen() {
       });
       return response.data.Items || [];
     },
-    enabled: !!api && !!user?.Id && !!albumId,
+    enabled: !isOffline && !!api && !!user?.Id && !!albumId,
   });
+
+  const album = isOffline ? downloaded?.album : serverAlbum;
+  const tracks = isOffline ? downloaded?.songs : serverTracks;
 
   const headerHasButtons = useHeaderHasButtons(!!album);
   const { headerOptions, listProps, topProps } = useCoverPage(album);
@@ -134,7 +150,8 @@ export default function AlbumDetailScreen() {
     });
   }, [artistId, router]);
 
-  const { isDownloaded, isDownloading, download } = useTracksDownload(tracks);
+  const { isDownloaded, isDownloading, percent, download } =
+    useTracksDownload(tracks);
 
   const isLoading = loadingAlbum || loadingTracks;
 
@@ -155,61 +172,65 @@ export default function AlbumDetailScreen() {
     );
   }
 
+  // The sheets of the songs lead on from here: they keep the album offline.
   return (
-    <FlashList
-      data={tracks || []}
-      {...listProps}
-      ListHeaderComponent={
-        <CoverPageTop
-          {...topProps}
-          placeholderIcon='disc'
-          artist={album.AlbumArtist || album.Artists?.join(", ")}
-          onArtistPress={artistId ? handleArtistPress : undefined}
-          details={[
-            album.ProductionYear,
-            tracks && t("music.song_count", { count: tracks.length }),
-            totalDuration,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-          onPlay={handlePlayAll}
-          onShuffle={handleShuffle}
-          onDownload={download}
-          isDownloading={isDownloading}
-          isDownloaded={isDownloaded}
-        />
-      }
-      renderItem={({ item, index }) => (
-        <MusicTrackItem
-          track={item}
-          index={index + 1}
-          queue={tracks}
-          showArtwork={false}
-          onOptionsPress={handleTrackOptionsPress}
-        />
-      )}
-      keyExtractor={(item) => item.Id!}
-      ListFooterComponent={
-        <>
-          <TrackOptionsSheet
-            open={trackOptionsOpen}
-            setOpen={setTrackOptionsOpen}
-            track={selectedTrack}
-            onAddToPlaylist={handleAddToPlaylist}
+    <OfflineModeProvider isOffline={isOffline}>
+      <FlashList
+        data={tracks || []}
+        {...listProps}
+        ListHeaderComponent={
+          <CoverPageTop
+            {...topProps}
+            placeholderIcon='disc'
+            artist={album.AlbumArtist || album.Artists?.join(", ")}
+            onArtistPress={artistId ? handleArtistPress : undefined}
+            details={[
+              album.ProductionYear,
+              tracks && t("music.song_count", { count: tracks.length }),
+              totalDuration,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            onPlay={handlePlayAll}
+            onShuffle={handleShuffle}
+            onDownload={isOffline ? undefined : download}
+            isDownloading={isDownloading}
+            downloadPercent={percent}
+            isDownloaded={isDownloaded}
           />
-          <PlaylistPickerSheet
-            open={playlistPickerOpen}
-            setOpen={setPlaylistPickerOpen}
-            trackToAdd={selectedTrack}
-            onCreateNew={handleCreateNewPlaylist}
+        }
+        renderItem={({ item, index }) => (
+          <MusicTrackItem
+            track={item}
+            index={index + 1}
+            queue={tracks}
+            showArtwork={false}
+            onOptionsPress={handleTrackOptionsPress}
           />
-          <CreatePlaylistModal
-            open={createPlaylistOpen}
-            setOpen={setCreatePlaylistOpen}
-            initialTrackId={selectedTrack?.Id}
-          />
-        </>
-      }
-    />
+        )}
+        keyExtractor={(item) => item.Id!}
+        ListFooterComponent={
+          <>
+            <TrackOptionsSheet
+              open={trackOptionsOpen}
+              setOpen={setTrackOptionsOpen}
+              track={selectedTrack}
+              onAddToPlaylist={handleAddToPlaylist}
+            />
+            <PlaylistPickerSheet
+              open={playlistPickerOpen}
+              setOpen={setPlaylistPickerOpen}
+              trackToAdd={selectedTrack}
+              onCreateNew={handleCreateNewPlaylist}
+            />
+            <CreatePlaylistModal
+              open={createPlaylistOpen}
+              setOpen={setCreatePlaylistOpen}
+              initialTrackId={selectedTrack?.Id}
+            />
+          </>
+        }
+      />
+    </OfflineModeProvider>
   );
 }

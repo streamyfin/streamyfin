@@ -129,7 +129,12 @@ describe("a book of which nothing came down", () => {
   const download = () => downloadBook(api, "user", book);
   /** A part's download failing: the storage tells of it before letting go. */
   const fail = (id: string) => {
-    audioStorageEvents.emit("error", { itemId: id, error: "network" });
+    audioStorageEvents.emit("error", {
+      itemId: id,
+      error: "network",
+      permanent: true,
+      kind: "audiobook",
+    });
     mockFiles.downloading.delete(id);
   };
 

@@ -3,6 +3,10 @@ import { StyleSheet } from "react-native";
 import { PLAY_ROW } from "@/constants/TintedPage";
 import { CoverPageTop } from "./CoverPageTop";
 
+jest.mock(
+  "react-native-reanimated",
+  () => jest.requireActual("@/test-utils/reanimated").reanimatedModule,
+);
 jest.mock("@/components/music/ArtworkImage", () => ({
   ArtworkImage: () => null,
 }));
@@ -54,6 +58,17 @@ describe("CoverPageTop", () => {
       screen.getByRole("button", { name: "music.track_options.downloaded" }),
     );
     expect(actions.onDownload).not.toHaveBeenCalled();
+  });
+
+  test("what is downloading says how far it is, and is not started again", async () => {
+    await show({ isDownloading: true, downloadPercent: 40 });
+    await fireEvent.press(
+      screen.getByRole("button", { name: "music.track_options.downloading" }),
+    );
+    expect(actions.onDownload).not.toHaveBeenCalled();
+    expect(
+      screen.getByTestId("download-ring").props.accessibilityValue.now,
+    ).toBe(40);
   });
 
   test("without something to play, Shuffle is the button in the middle", async () => {

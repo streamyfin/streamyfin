@@ -139,7 +139,8 @@ export default function PlaylistDetailScreen() {
     }
   }, [playQueue, tracks, stampPlayed, playlistId]);
 
-  const { isDownloaded, isDownloading, download } = useTracksDownload(tracks);
+  const { isDownloaded, isDownloading, percent, download } =
+    useTracksDownload(tracks);
 
   const isLoading = loadingPlaylist || loadingTracks;
 
@@ -179,6 +180,7 @@ export default function PlaylistDetailScreen() {
           onShuffle={handleShuffle}
           onDownload={download}
           isDownloading={isDownloading}
+          downloadPercent={percent}
           isDownloaded={isDownloaded}
         />
       }

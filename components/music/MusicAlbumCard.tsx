@@ -11,9 +11,17 @@ import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 interface Props {
   album: BaseItemDto;
   width?: number;
+  /** A line under the artist. */
+  details?: string;
+  onLongPress?: () => void;
 }
 
-export const MusicAlbumCard: React.FC<Props> = ({ album, width = 130 }) => {
+export const MusicAlbumCard: React.FC<Props> = ({
+  album,
+  width = 130,
+  details,
+  onLongPress,
+}) => {
   const [api] = useAtom(apiAtom);
   const router = useRouter();
 
@@ -32,6 +40,7 @@ export const MusicAlbumCard: React.FC<Props> = ({ album, width = 130 }) => {
   return (
     <TouchableOpacity
       onPress={handlePress}
+      onLongPress={onLongPress}
       style={{ width }}
       className='flex flex-col'
     >
@@ -63,6 +72,11 @@ export const MusicAlbumCard: React.FC<Props> = ({ album, width = 130 }) => {
       <Text numberOfLines={1} className='text-neutral-400 text-xs'>
         {album.AlbumArtist || album.Artists?.join(", ")}
       </Text>
+      {details ? (
+        <Text numberOfLines={1} className='text-neutral-500 text-xs'>
+          {details}
+        </Text>
+      ) : null}
     </TouchableOpacity>
   );
 };

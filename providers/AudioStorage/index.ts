@@ -8,11 +8,15 @@
  * getLocalPath() checks permanent storage first, then cache.
  */
 
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { EventEmitter } from "eventemitter3";
 import { Directory, File, Paths } from "expo-file-system";
 import type { EventSubscription } from "expo-modules-core";
 import { Platform } from "react-native";
-import { AUDIO_STORAGE_INDEX_KEY } from "@/constants/Music";
+import {
+  AUDIO_STORAGE_INDEX_KEY,
+  AUDIO_STORAGE_SONG_KEY_PREFIX,
+} from "@/constants/Music";
 import type {
   DownloadCompleteEvent as BGDownloadCompleteEvent,
   DownloadErrorEvent as BGDownloadErrorEvent,
@@ -28,8 +32,10 @@ import type {
   DownloadErrorEvent,
   DownloadOptions,
   DownloadProgressEvent,
+  SongDownload,
   StoredTrackInfo,
   StoredTrackKind,
+  TrackChangedEvent,
   TrackRemovedEvent,
 } from "./types";
 
@@ -61,9 +67,28 @@ class AudioStorageEventEmitter extends EventEmitter<{
   progress: (event: DownloadProgressEvent) => void;
   /** A stored track gone, whatever removed it: its path leads nowhere now. */
   removed: (event: TrackRemovedEvent) => void;
+  /**
+   * A download that began or ended, whichever way, or a stored track gone. Told once the
+   * questions below (`isPermanentDownloading` and the others) have their new answer.
+   */
+  changed: (event: TrackChangedEvent) => void;
 }> {}
 
 export const audioStorageEvents = new AudioStorageEventEmitter();
+
+// Counts the changes, for the screens that read a whole list.
+let storageRevision = 0;
+export const getAudioStorageRevision = () => storageRevision;
+
+function tellChanged(itemId: string): void {
+  storageRevision += 1;
+  audioStorageEvents.emit("changed", { itemId });
+}
+
+function tellRemoved(itemId: string): void {
+  audioStorageEvents.emit("removed", { itemId });
+  tellChanged(itemId);
+}
 
 // Track active downloads: taskId -> { itemId, permanent, kind }
 const activeDownloads = new Map<number, ActiveDownload>();
@@ -74,6 +99,9 @@ const downloadingItems = new Set<string>();
 // Track permanent downloads separately for UI indicator
 const permanentDownloadingItems = new Set<string>();
 
+// How far each user download got, 0 to 1: a screen opened meanwhile has heard no event yet.
+const downloadProgress = new Map<string, number>();
+
 // Those waiting for a download to end (whenDownloaded), by item.
 const downloadWaits = new Map<string, Array<() => void>>();
 
@@ -81,16 +109,60 @@ const downloadWaits = new Map<string, Array<() => void>>();
 function endDownload(itemId: string): void {
   downloadingItems.delete(itemId);
   permanentDownloadingItems.delete(itemId);
+  downloadProgress.delete(itemId);
+  // Failed or cancelled: the song is no download any more.
+  if (!getStorageIndex().tracks[itemId]?.permanent) forgetSong(itemId);
   const waits = downloadWaits.get(itemId) ?? [];
   downloadWaits.delete(itemId);
   for (const settle of waits) settle();
+  tellChanged(itemId);
+}
+
+// The songs read or written since launch; null for one nothing is known of.
+const songs = new Map<string, BaseItemDto | null>();
+
+const songKey = (itemId: string) => `${AUDIO_STORAGE_SONG_KEY_PREFIX}${itemId}`;
+
+function rememberSong(itemId: string, song: BaseItemDto): void {
+  songs.set(itemId, song);
+  try {
+    storage.set(songKey(itemId), JSON.stringify(song));
+  } catch {
+    // Listed until the app closes, and asked of the server again after that.
+  }
+}
+
+function forgetSong(itemId: string): void {
+  songs.delete(itemId);
+  try {
+    storage.remove(songKey(itemId));
+  } catch {
+    // Read by the index only, which has no such track.
+  }
+}
+
+function songOf(itemId: string): BaseItemDto | null {
+  const known = songs.get(itemId);
+  if (known !== undefined) return known;
+  let song: BaseItemDto | null = null;
+  try {
+    const stored: unknown = JSON.parse(
+      storage.getString(songKey(itemId)) ?? "null",
+    );
+    // Keyed by its id: a damaged one is asked of the server again.
+    if (isRecord(stored) && stored.Id === itemId) song = stored;
+  } catch {
+    // As if nothing was kept.
+  }
+  songs.set(itemId, song);
+  return song;
 }
 
 // Starts waiting for their task id from native, by item; settles either way.
 const pendingStarts = new Map<string, Promise<void>>();
 
 // User downloads under way, by item, until their download has started.
-const permanentRequests = new Map<string, Promise<void>>();
+const permanentRequests = new Map<string, Promise<boolean>>();
 
 // Cached index (loaded from storage on init)
 let storageIndex: AudioStorageIndex | null = null;
@@ -313,6 +385,7 @@ function setupEventListeners(): void {
       (event: BGDownloadProgressEvent) => {
         const downloadInfo = activeDownloads.get(event.taskId);
         if (!downloadInfo?.permanent) return;
+        downloadProgress.set(downloadInfo.itemId, event.progress);
         audioStorageEvents.emit("progress", {
           itemId: downloadInfo.itemId,
           progress: event.progress,
@@ -390,7 +463,12 @@ async function handleDownloadComplete(
     console.error(`[AudioStorage] Error handling download complete:`, error);
     activeDownloads.delete(event.taskId);
     endDownload(itemId);
-    audioStorageEvents.emit("error", { itemId, error: String(error) });
+    audioStorageEvents.emit("error", {
+      itemId,
+      error: String(error),
+      permanent: downloadInfo.permanent,
+      kind: downloadInfo.kind,
+    });
   }
 }
 
@@ -408,6 +486,8 @@ function handleDownloadError(
   audioStorageEvents.emit("error", {
     itemId,
     error: event.error,
+    permanent: downloadInfo.permanent,
+    kind: downloadInfo.kind,
   });
 
   activeDownloads.delete(event.taskId);
@@ -480,6 +560,51 @@ export function whenDownloaded(itemId: string): Promise<void> {
 export function isPermanentDownloading(itemId: string | undefined): boolean {
   if (!itemId) return false;
   return permanentDownloadingItems.has(itemId);
+}
+
+/** How far the user download of a track got, 0 to 1; 0 while the server has not answered. */
+export function getDownloadProgress(itemId: string): number {
+  return Math.min(Math.max(downloadProgress.get(itemId) ?? 0, 0), 1);
+}
+
+/** The songs the user downloaded and those on their way, as far as it is known what they are. */
+export function getSongDownloads(): SongDownload[] {
+  // A song downloaded again because its file went missing still has its old
+  // record: it is on its way, not here.
+  const stored = Object.values(getStorageIndex().tracks).filter(
+    (track) =>
+      track.permanent &&
+      isSong(track) &&
+      !permanentDownloadingItems.has(track.itemId),
+  );
+  const downloads = stored.flatMap(({ itemId, size, storedAt }) => {
+    const song = songOf(itemId);
+    return song ? [{ song, isDownloading: false, size, storedAt }] : [];
+  });
+  for (const itemId of permanentDownloadingItems) {
+    // A part of an audiobook is kept with its book, not as a song: it has none.
+    const song = songOf(itemId);
+    if (song)
+      downloads.push({ song, isDownloading: true, size: 0, storedAt: 0 });
+  }
+  return downloads;
+}
+
+/** The songs downloaded before the app kept what they are. */
+export function getUnknownSongDownloads(): string[] {
+  return Object.values(getStorageIndex().tracks)
+    .filter((track) => track.permanent && isSong(track))
+    .map((track) => track.itemId)
+    .filter((itemId) => !songOf(itemId));
+}
+
+/** Keeps what the server says of songs already downloaded. */
+export function rememberSongDownloads(items: BaseItemDto[]): void {
+  for (const song of items) {
+    if (!song.Id || !getStorageIndex().tracks[song.Id]?.permanent) continue;
+    rememberSong(song.Id, song);
+    tellChanged(song.Id);
+  }
 }
 
 /**
@@ -555,12 +680,14 @@ export function isCached(itemId: string | undefined): boolean {
  * @param itemId - Jellyfin item ID
  * @param url - Stream URL to download from
  * @param options - Download options (permanent: true for user downloads, false for cache)
+ * @returns false when the download could not be started; true also for a track
+ *   that is here already or on its way
  */
 export function downloadTrack(
   itemId: string,
   url: string,
   options: DownloadOptions = { permanent: false },
-): Promise<void> {
+): Promise<boolean> {
   if (!options.permanent) return startTrackDownload(itemId, url, options);
   // A second user download of the item joins the first.
   const running = permanentRequests.get(itemId);
@@ -576,13 +703,13 @@ async function startTrackDownload(
   itemId: string,
   url: string,
   options: DownloadOptions,
-): Promise<void> {
+): Promise<boolean> {
   const { permanent, kind = "song" } = options;
 
   // Skip if already downloading, unless a user download asks for an item the
   // look-ahead cache is fetching: that download would end in the cache only.
   if (isDownloading(itemId)) {
-    if (!permanent || isPermanentDownloading(itemId)) return;
+    if (!permanent || isPermanentDownloading(itemId)) return true;
     // Its task id comes with the native answer: a cancel before finds none.
     await pendingStarts.get(itemId);
     cancelDownload(itemId);
@@ -590,7 +717,7 @@ async function startTrackDownload(
 
   // Skip if already permanently downloaded
   if (isPermanentlyDownloaded(itemId)) {
-    return;
+    return true;
   }
 
   // If requesting permanent download and file is only cached, delete cached version first
@@ -603,7 +730,7 @@ async function startTrackDownload(
 
   // Skip if already cached and not requesting permanent
   if (!permanent && getLocalPath(itemId)) {
-    return;
+    return true;
   }
 
   // Ensure listeners are set up
@@ -615,7 +742,7 @@ async function startTrackDownload(
 
   if (!targetDir) {
     console.warn("[AudioStorage] Target directory not initialized");
-    return;
+    return false;
   }
 
   // Use the actual container format as extension, fallback to m4a. The id and the container are
@@ -634,7 +761,9 @@ async function startTrackDownload(
     downloadingItems.add(itemId);
     if (permanent) {
       permanentDownloadingItems.add(itemId);
+      if (options.song) rememberSong(itemId, options.song);
     }
+    tellChanged(itemId);
     const start = BackgroundDownloader.startDownload(
       url,
       destinationPath,
@@ -655,10 +784,12 @@ async function startTrackDownload(
     console.log(
       `[AudioStorage] Download started with taskId=${taskId}, tracking ${activeDownloads.size} downloads`,
     );
+    return true;
   } catch (error) {
     console.error(`[AudioStorage] Failed to start download:`, error);
     pendingStarts.delete(itemId);
     endDownload(itemId);
+    return false;
   }
 }
 
@@ -706,9 +837,10 @@ export async function deleteTrack(itemId: string): Promise<void> {
   }
   delete index.tracks[itemId];
   saveStorageIndex();
+  forgetSong(itemId);
 
   console.log(`[AudioStorage] Deleted track: ${itemId}`);
-  audioStorageEvents.emit("removed", { itemId });
+  tellRemoved(itemId);
 }
 
 /**
@@ -748,7 +880,7 @@ async function evictCacheIfNeeded(
 
     index.totalCacheSize -= oldest.size;
     delete index.tracks[oldest.itemId];
-    audioStorageEvents.emit("removed", { itemId: oldest.itemId });
+    tellRemoved(oldest.itemId);
   }
 
   saveStorageIndex();
@@ -778,8 +910,7 @@ export async function clearCache(): Promise<void> {
   saveStorageIndex();
 
   console.log(`[AudioStorage] Cache cleared`);
-  for (const { itemId } of cacheEntries)
-    audioStorageEvents.emit("removed", { itemId });
+  for (const { itemId } of cacheEntries) tellRemoved(itemId);
 }
 
 /**
@@ -805,14 +936,14 @@ export async function clearPermanentDownloads(): Promise<void> {
     }
     delete index.tracks[entry.itemId];
     index.totalPermanentSize -= entry.size;
+    forgetSong(entry.itemId);
   }
 
   index.totalPermanentSize = Math.max(index.totalPermanentSize, 0);
   saveStorageIndex();
 
   console.log(`[AudioStorage] Permanent downloads cleared`);
-  for (const { itemId } of permanentEntries)
-    audioStorageEvents.emit("removed", { itemId });
+  for (const { itemId } of permanentEntries) tellRemoved(itemId);
 }
 
 const isOnDisk = (track: StoredTrackInfo): boolean => {

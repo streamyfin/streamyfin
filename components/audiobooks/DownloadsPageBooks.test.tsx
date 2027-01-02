@@ -25,6 +25,14 @@ jest.mock("@/providers/DownloadProvider", () => ({
   }),
 }));
 jest.mock("@/components/downloads/ActiveDownloads", () => () => null);
+jest.mock("@/components/downloads/DownloadedAlbumsRow", () => ({
+  DownloadedAlbumsRow: () => null,
+}));
+jest.mock(
+  "@/modules",
+  () =>
+    jest.requireActual("@/test-utils/fakeAudioDownloads").audioDownloadsModule,
+);
 jest.mock("@/components/cards/CardRow", () => ({ CardRow: () => null }));
 jest.mock("@/components/audiobooks/DownloadedAudiobooksRow", () => {
   const { Text } = jest.requireActual("react-native");

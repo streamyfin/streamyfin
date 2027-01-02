@@ -63,7 +63,7 @@ import { bookNote, chapterBar } from "@/utils/audioPlayer/chapterBar";
 import { runOnBook } from "@/utils/audioPlayer/runOnBook";
 import { logAndCaptureError } from "@/utils/log";
 import {
-  downloadTrackPermanently,
+  downloadSongs,
   trackAlbumId,
   trackArtistId,
   trackOptionState,
@@ -432,7 +432,7 @@ export function AudioPlayerController() {
           const api = store.get(apiAtom);
           const userId = store.get(userAtom)?.Id;
           if (!api || !userId) return;
-          await downloadTrackPermanently(api, userId, item.Id);
+          await downloadSongs(api, userId, [item]);
           setStorageVersion((version) => version + 1);
           return;
         }

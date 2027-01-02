@@ -22,8 +22,13 @@ import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { HeaderButton } from "@/components/common/HeaderButton";
 import { Text } from "@/components/common/Text";
 import ActiveDownloads from "@/components/downloads/ActiveDownloads";
+import { DownloadedAlbumsRow } from "@/components/downloads/DownloadedAlbumsRow";
 import { DownloadSize } from "@/components/downloads/DownloadSize";
 import { OtherAccountDownloads } from "@/components/downloads/OtherAccountDownloads";
+import {
+  useAlbumDownloads,
+  useNameOldSongDownloads,
+} from "@/hooks/useAlbumDownloads";
 import useRouter from "@/hooks/useAppRouter";
 import { useConfirmDelete } from "@/hooks/useConfirmDelete";
 import { useDownloadedBooksRevision } from "@/hooks/useDownloadedBooksRevision";
@@ -39,6 +44,7 @@ import {
   getDownloadedBooks,
 } from "@/utils/audiobooks/storage";
 import { writeToLog } from "@/utils/log";
+import { deleteAllMusic, unknownSongBytes } from "@/utils/music/trackDownloads";
 
 /** Room under each card for its two text lines and the file size. */
 const CARD_FOOTER_HEIGHT = 78;
@@ -220,6 +226,26 @@ export default function DownloadsPage() {
     [],
   );
 
+  // Music is kept in the same storage, song by song: it is listed by album.
+  const albumDownloads = useAlbumDownloads();
+  useNameOldSongDownloads();
+  const activeAlbums = useMemo(
+    () => albumDownloads.filter((album) => album.downloading.length > 0),
+    [albumDownloads],
+  );
+  const downloadedAlbums = useMemo(
+    () => albumDownloads.filter((album) => album.songs.length > 0),
+    [albumDownloads],
+  );
+  // With the songs the server never named: they take room, and "Delete all
+  // music" frees it. The albums are read again whenever the storage changes.
+  const musicBytes = useMemo(
+    () =>
+      albumDownloads.reduce((bytes, album) => bytes + album.size, 0) +
+      unknownSongBytes(),
+    [albumDownloads],
+  );
+
   useEffect(() => {
     navigation.setOptions({
       headerRight: () => (
@@ -227,11 +253,14 @@ export default function DownloadsPage() {
           variant='text'
           onPress={() => bottomSheetModalRef.current?.present()}
         >
-          <DownloadSize items={downloadedFiles?.map((f) => f.item) || []} />
+          <DownloadSize
+            items={downloadedFiles?.map((f) => f.item) || []}
+            extraBytes={musicBytes}
+          />
         </HeaderButton>
       ),
     });
-  }, [downloadedFiles]);
+  }, [downloadedFiles, musicBytes]);
 
   useEffect(() => {
     if (showMigration) {
@@ -285,8 +314,28 @@ export default function DownloadsPage() {
         ),
     );
 
+  // Music is no file of the video downloads: "Delete all" left it on the phone.
+  // Offered whatever is listed: a song the server never named is on no card,
+  // and an album about to start has no song on its way yet.
+  const deleteMusic = () =>
+    deleteAllMusic(user?.ServerId)
+      .then(() =>
+        toast.success(
+          t("home.downloads.toasts.deleted_all_music_successfully"),
+        ),
+      )
+      .catch((reason) => {
+        writeToLog("ERROR", reason);
+        toast.error(t("home.downloads.toasts.failed_to_delete_all_music"));
+      });
+
   const deleteAllMedia = async () =>
-    await Promise.all([deleteMovies(), deleteShows(), deleteOtherMedia()]);
+    await Promise.all([
+      deleteMovies(),
+      deleteShows(),
+      deleteOtherMedia(),
+      deleteMusic(),
+    ]);
 
   // Bulk deletes wipe every matching download, so always ask first.
   const confirmBulkDelete = (title: string, onConfirm: () => void) => () =>
@@ -314,7 +363,7 @@ export default function DownloadsPage() {
       >
         <View style={{ paddingTop: Platform.OS === "android" ? 17 : 0 }}>
           <View className='mb-4 flex flex-col space-y-4 px-4'>
-            <ActiveDownloads />
+            <ActiveDownloads albums={activeAlbums} />
           </View>
 
           {movies.length > 0 && (
@@ -375,13 +424,19 @@ export default function DownloadsPage() {
             <DownloadedAudiobooksRow books={downloadedBooks} />
           )}
 
-          {downloadedFiles?.length === 0 && downloadedBooks.length === 0 && (
-            <View className='mb-4 flex px-4'>
-              <Text className='opacity-50'>
-                {t("home.downloads.no_downloaded_items")}
-              </Text>
-            </View>
+          {downloadedAlbums.length > 0 && (
+            <DownloadedAlbumsRow albums={downloadedAlbums} />
           )}
+
+          {downloadedFiles?.length === 0 &&
+            downloadedBooks.length === 0 &&
+            downloadedAlbums.length === 0 && (
+              <View className='mb-4 flex px-4'>
+                <Text className='opacity-50'>
+                  {t("home.downloads.no_downloaded_items")}
+                </Text>
+              </View>
+            )}
 
           <OtherAccountDownloads />
         </View>
@@ -434,6 +489,15 @@ export default function DownloadsPage() {
                 {t("home.downloads.delete_all_other_media_button")}
               </Button>
             )}
+            <Button
+              color='purple'
+              onPress={confirmBulkDelete(
+                t("home.downloads.delete_all_music_button"),
+                deleteMusic,
+              )}
+            >
+              {t("home.downloads.delete_all_music_button")}
+            </Button>
             <Button
               color='red'
               onPress={confirmBulkDelete(
