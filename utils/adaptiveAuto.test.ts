@@ -50,7 +50,7 @@ const direct = (now: number): AdaptiveStream => ({
 });
 
 const started = (stream: AdaptiveStream = direct(0)) => {
-  const auto = new AdaptiveAuto({ ceiling: 48.5 * MB, ratio: 0.7 });
+  const auto = new AdaptiveAuto({ ratio: 0.7 });
   auto.startStream(stream);
   auto.state(stream.now + 1_000, true, false);
   return auto;
@@ -118,7 +118,7 @@ describe("stepping down", () => {
   // The player says it is loading until the first image, so a stream the link
   // cannot carry never counts as started.
   test("step down when a start shows no image for too long", () => {
-    const auto = new AdaptiveAuto({ ceiling: 48.5 * MB, ratio: 0.7 });
+    const auto = new AdaptiveAuto({ ratio: 0.7 });
     auto.startStream(direct(0));
     auto.state(1_000, true, true);
 
@@ -138,7 +138,7 @@ describe("stepping down", () => {
   // The server takes longer than the budget to send a resumed transcode's
   // first image: asking again cut each one before it, down to the lowest cap.
   test("step down once when the transcode it asked for is slow to start", () => {
-    const auto = new AdaptiveAuto({ ceiling: 48.5 * MB, ratio: 0.7 });
+    const auto = new AdaptiveAuto({ ratio: 0.7 });
     auto.startStream(direct(0));
     auto.state(1_000, true, true);
     expect(auto.check(16_000)).toMatchObject({ kind: "stepDown" });
@@ -153,7 +153,7 @@ describe("stepping down", () => {
   // A server can send the file itself again, whatever cap it was asked for:
   // each new request cut the same start before its image, every 15 seconds.
   test("step down once when the server sends the same file back", () => {
-    const auto = new AdaptiveAuto({ ceiling: 48.5 * MB, ratio: 0.7 });
+    const auto = new AdaptiveAuto({ ratio: 0.7 });
     auto.startStream(direct(0));
     auto.state(1_000, true, true);
     expect(auto.check(16_000)).toMatchObject({ kind: "stepDown" });
@@ -170,7 +170,7 @@ describe("stepping down", () => {
   });
 
   test("ask again for a start whose lower stream could not be had", () => {
-    const auto = new AdaptiveAuto({ ceiling: 48.5 * MB, ratio: 0.7 });
+    const auto = new AdaptiveAuto({ ratio: 0.7 });
     auto.startStream(direct(0));
     auto.state(1_000, true, true);
     expect(auto.check(16_000)).toMatchObject({ kind: "stepDown" });
@@ -182,7 +182,7 @@ describe("stepping down", () => {
   });
 
   test("step down when a transcode stalls after its first image", () => {
-    const auto = new AdaptiveAuto({ ceiling: 48.5 * MB, ratio: 0.7 });
+    const auto = new AdaptiveAuto({ ratio: 0.7 });
     auto.startStream(transcoded(0));
     auto.state(500, true, true);
     auto.state(26_000, true, false);
@@ -193,7 +193,7 @@ describe("stepping down", () => {
   });
 
   test("not count a start the user paused", () => {
-    const auto = new AdaptiveAuto({ ceiling: 48.5 * MB, ratio: 0.7 });
+    const auto = new AdaptiveAuto({ ratio: 0.7 });
     auto.startStream(direct(0));
     auto.state(1_000, true, true);
     auto.state(3_000, false, true);
@@ -205,7 +205,7 @@ describe("stepping down", () => {
   });
 
   test("count a start again from a seek", () => {
-    const auto = new AdaptiveAuto({ ceiling: 48.5 * MB, ratio: 0.7 });
+    const auto = new AdaptiveAuto({ ratio: 0.7 });
     auto.startStream(direct(0));
     auto.state(1_000, true, true);
     auto.seeked(14_000);
@@ -801,7 +801,7 @@ describe("a change of track", () => {
   });
 
   test("gives a stream with no image yet no more time", () => {
-    const auto = new AdaptiveAuto({ ceiling: 48.5 * MB, ratio: 0.7 });
+    const auto = new AdaptiveAuto({ ratio: 0.7 });
     auto.startStream(direct(0));
     auto.state(1_000, true, true);
     auto.trackChanged(14_000);
@@ -874,26 +874,73 @@ describe("stepping up", () => {
     ).toBeNull();
   });
 
-  test("step up to the measure, no higher than where Auto started", () => {
-    const auto = started(lowered(0));
-    auto.tick({
-      now: 121_000,
-      position: 121,
-      duration: 3_600,
-      cacheSeconds: 9,
+  // A speed test that timed out before the first stream: Auto started at
+  // 0.7 Mb/s on a link that carries far more, and stayed there for hours.
+  test("measure a stream that transcodes at the bitrate Auto started at", () => {
+    const auto = started({
+      now: 0,
+      playMethod: "Transcode",
+      cap: 0.7 * MB,
+      streamBitrate: 0.7 * MB,
+      mediaBitrate: 10 * MB,
+      cacheTarget: 10,
     });
 
-    expect(auto.probeResult(130_000, 60 * MB)).toEqual({
+    expect(
+      auto.tick({
+        now: 121_000,
+        position: 121,
+        duration: 3_600,
+        cacheSeconds: 9,
+      }),
+    ).toEqual({ kind: "probe" });
+    expect(auto.probeResult(130_000, 20 * MB)).toEqual({
       kind: "stepUp",
-      cap: 48.5 * MB,
-      measured: 60 * MB,
+      cap: 20 * MB,
+      measured: 20 * MB,
     });
   });
 
-  test("step up to the measure when Auto started without a cap", () => {
-    const auto = new AdaptiveAuto({ ceiling: undefined, ratio: 0.7 });
-    auto.startStream(lowered(0));
-    auto.state(1_000, true, false);
+  test("not measure a stream that plays its file", () => {
+    const auto = started(direct(0));
+
+    expect(
+      auto.tick({
+        now: 121_000,
+        position: 121,
+        duration: 3_600,
+        cacheSeconds: 9,
+      }),
+    ).toBeNull();
+  });
+
+  // Jellyfin names no bitrate for some files: the stream is the original all
+  // the same, and a new one at a higher cap would be the same file again.
+  test.each(["DirectPlay", "DirectStream"] as const)(
+    "not measure a file played by %s whose bitrate is unknown",
+    (playMethod) => {
+      const auto = started({
+        now: 0,
+        playMethod,
+        cap: 12 * MB,
+        streamBitrate: undefined,
+        mediaBitrate: undefined,
+        cacheTarget: 10,
+      });
+
+      expect(
+        auto.tick({
+          now: 121_000,
+          position: 121,
+          duration: 3_600,
+          cacheSeconds: 9,
+        }),
+      ).toBeNull();
+    },
+  );
+
+  test("step up to the measure", () => {
+    const auto = started(lowered(0));
     auto.tick({
       now: 121_000,
       position: 121,
@@ -1001,24 +1048,6 @@ describe("stepping up", () => {
 
   test("never measure a stream that plays the file itself", () => {
     const auto = started();
-
-    expect(
-      auto.tick({
-        now: 200_000,
-        position: 200,
-        duration: 3_600,
-        cacheSeconds: 9,
-      }),
-    ).toBeNull();
-  });
-
-  test("never measure a stream at the bitrate Auto started at", () => {
-    const auto = started({
-      ...lowered(0),
-      cap: 48.5 * MB,
-      streamBitrate: 20 * MB,
-      mediaBitrate: 60 * MB,
-    });
 
     expect(
       auto.tick({

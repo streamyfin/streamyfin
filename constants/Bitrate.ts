@@ -173,7 +173,7 @@ export const ADAPTIVE_BLIND_CAPS = [
 ] as const;
 
 /**
- * A stream under the bitrate Auto started at is measured again once it played
+ * A stream that carries less than its file is measured again once it played
  * this long without a stall, with its cache this full, so the measure has the
  * link to itself. It steps up when the measure allows half as much again;
  * otherwise the next measure waits twice as long, up to the maximum.

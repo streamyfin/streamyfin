@@ -501,7 +501,8 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
             : 12_000_000,
         subtitleIndex: mockSeed.subtitleIndex,
         startTicks: 0,
-        playMethod: "DirectPlay",
+        // A stream a swap asked for at a cap is the server's transcode of it.
+        playMethod: params.maxStreamingBitrate ? "Transcode" : "DirectPlay",
         subtitleDelivery: { remoteUrls: mockDeliveryPlan.remoteUrls },
       },
     };
@@ -4258,16 +4259,16 @@ describe("Auto during playback", () => {
       expect.objectContaining({ ratio: 0.7 }),
     );
     expect(mockNegotiation.params).toHaveLength(3);
-    // No higher than the 12 Mb/s Auto started at.
+    // At what the link allows now, above the 12 Mb/s Auto started at.
     expect(mockNegotiation.params[2].maxStreamingBitrate).toEqual({
-      value: 12_000_000,
+      value: 60_000_000,
     });
     expect(log.writeToLog).toHaveBeenCalledWith(
       "INFO",
       "Auto quality stepped up",
       expect.objectContaining({
         from: 8_000_000,
-        to: 12_000_000,
+        to: 60_000_000,
         measured: 60_000_000,
       }),
     );
@@ -4516,7 +4517,7 @@ describe("Auto during playback", () => {
     expect(mockDetectBitrate).toHaveBeenCalledTimes(2);
     expect(mockNegotiation.params).toHaveLength(4);
     expect(mockNegotiation.params[3].maxStreamingBitrate).toEqual({
-      value: 12_000_000,
+      value: 60_000_000,
     });
   });
 });

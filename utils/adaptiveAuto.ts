@@ -85,14 +85,15 @@ const capUnder = (bitrate: number) =>
  * Auto during a playback: asks for a lower stream when the one playing stalls
  * or empties its cache, at the share of what the link carried, read from how
  * the cache grew; and measures the link again once a lowered stream plays
- * steadily, to step back up, never above the bitrate Auto started at.
+ * steadily, to step back up. A stream still at the bitrate Auto started at
+ * is measured the same way while it carries less than its file: a start
+ * measured too low would otherwise hold for the whole file.
  *
  * Fed the player's events with their time; it holds no timer. One action at a
  * time: nothing more is asked until the next stream starts, or the measure
  * it asked for comes back.
  */
 export class AdaptiveAuto {
-  private readonly ceiling: number;
   private readonly ratio: number;
   private stream: AdaptiveStream = {
     now: 0,
@@ -132,8 +133,7 @@ export class AdaptiveAuto {
   private nextProbeAt: number | undefined;
   private lastStepUpAt: number | undefined;
 
-  constructor(options: { ceiling: number | undefined; ratio: number }) {
-    this.ceiling = options.ceiling ?? Number.POSITIVE_INFINITY;
+  constructor(options: { ratio: number }) {
     this.ratio = options.ratio;
   }
 
@@ -323,17 +323,14 @@ export class AdaptiveAuto {
       cap !== undefined &&
       bitrate >= cap * ADAPTIVE_STEP_UP_MARGIN
     ) {
-      const target = Math.min(bitrate, this.ceiling);
-      if (target > cap) {
-        this.busy = true;
-        this.lastStepUpAt = now;
-        this.nextProbeAt = now + this.probeDelay;
-        return {
-          kind: "stepUp",
-          cap: Math.round(target),
-          measured: Math.round(bitrate),
-        };
-      }
+      this.busy = true;
+      this.lastStepUpAt = now;
+      this.nextProbeAt = now + this.probeDelay;
+      return {
+        kind: "stepUp",
+        cap: Math.round(bitrate),
+        measured: Math.round(bitrate),
+      };
     }
     this.waitLonger(now);
     return null;
@@ -453,8 +450,12 @@ export class AdaptiveAuto {
   }
 
   private canProbe(now: number): boolean {
-    const { cap, streamBitrate, mediaBitrate, cacheTarget } = this.stream;
-    if (cap === undefined || cap >= this.ceiling) return false;
+    const { cap, playMethod, streamBitrate, mediaBitrate, cacheTarget } =
+      this.stream;
+    // Only a transcode can carry less than its file. A file played as is or
+    // remuxed is the original whatever its cap, also when the server names
+    // no bitrate for it.
+    if (cap === undefined || playMethod !== "Transcode") return false;
     if (
       streamBitrate !== undefined &&
       mediaBitrate !== undefined &&
