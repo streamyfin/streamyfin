@@ -24,8 +24,8 @@ import {
 } from "./settings";
 
 /**
- * The addresses of Streamystats and Marlin belong to the account that typed
- * them: Streamystats is sent the Jellyfin token, Marlin what is searched for.
+ * The address of Streamystats belongs to the account that typed it, whose
+ * Jellyfin token it is sent.
  */
 
 jest.mock(
@@ -35,7 +35,6 @@ jest.mock(
 
 const store = getDefaultStore();
 const STATS = "https://stats.example";
-const MARLIN = "https://marlin.example";
 const PLUGIN_STATS = "https://stats.of-the-server.example";
 const ALICE = { ServerId: "home", Id: "alice" };
 const BOB = { ServerId: "home", Id: "bob" };
@@ -83,27 +82,21 @@ afterEach(() => {
   store.set(pluginSettingsAtom, undefined);
 });
 
-test.each([
-  ["streamyStatsServerUrl", STATS],
-  ["marlinServerUrl", MARLIN],
-] as const)(
-  "%s typed by one account is not the next one's",
-  async (key, url) => {
-    await update({ [key]: url, skipIntro: "none" });
-    expect(inForce()[key]).toBe(url);
+test("the address typed by one account is not the next one's", async () => {
+  await update({ streamyStatsServerUrl: STATS, skipIntro: "none" });
+  expect(inForce().streamyStatsServerUrl).toBe(STATS);
 
-    await signIn(BOB);
-    expect(inForce()[key]).toBe("");
-    // The other settings are still the device's.
-    expect(inForce().skipIntro).toBe("none");
+  await signIn(BOB);
+  expect(inForce().streamyStatsServerUrl).toBe("");
+  // The other settings are still the device's.
+  expect(inForce().skipIntro).toBe("none");
 
-    await update({ [key]: "https://bob.example" });
-    await signIn(ALICE);
-    expect(inForce()[key]).toBe(url);
-    await signIn(BOB);
-    expect(inForce()[key]).toBe("https://bob.example");
-  },
-);
+  await update({ streamyStatsServerUrl: "https://bob.example" });
+  await signIn(ALICE);
+  expect(inForce().streamyStatsServerUrl).toBe(STATS);
+  await signIn(BOB);
+  expect(inForce().streamyStatsServerUrl).toBe("https://bob.example");
+});
 
 test("each account finds its own again after a restart", async () => {
   await update({ streamyStatsServerUrl: STATS });
@@ -145,10 +138,13 @@ test("an address left in the device's settings is nobody's", async () => {
 });
 
 test("the engine picked stays for the account that has its address", async () => {
-  await update({ marlinServerUrl: MARLIN, searchEngine: "Marlin" });
+  await update({
+    streamyStatsServerUrl: STATS,
+    searchEngine: "Streamystats",
+  });
   await signIn(BOB);
   await update({ skipIntro: "none" });
-  expect(inForce().searchEngine).toBe("Marlin");
+  expect(inForce().searchEngine).toBe("Streamystats");
 });
 
 describe("the address the server gives", () => {

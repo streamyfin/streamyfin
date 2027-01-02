@@ -27,8 +27,6 @@ export type KeylessRowId =
   | "streamystats-docs"
   | "streamystats-disable"
   | "streamystats-headers"
-  | "marlin-docs"
-  | "marlin-headers"
   | "refresh-plugin-settings"
   | "server-notifications"
   | "storage-usage"
@@ -156,18 +154,6 @@ export const KEYLESS_ROWS: Readonly<Record<KeylessRowId, KeylessRow>> = {
   "streamystats-headers": {
     titleKey: "custom_headers.title",
     of: "Streamystats",
-    descriptionKey: "custom_headers.integration_description",
-    kind: "custom",
-    platforms: EVERYWHERE,
-  },
-  "marlin-docs": {
-    titleKey: "home.settings.plugins.marlin_search.read_more_about_marlin",
-    kind: "link",
-    platforms: phoneOnly("A TV has no browser to open it in"),
-  },
-  "marlin-headers": {
-    titleKey: "custom_headers.title",
-    of: "Marlin",
     descriptionKey: "custom_headers.integration_description",
     kind: "custom",
     platforms: EVERYWHERE,
@@ -573,6 +559,7 @@ export const SETTINGS_LAYOUT: {
                 "home.settings.plugins.streamystats.home_sections_hint",
               rows: [
                 "streamyStatsServerUrl",
+                "searchEngine",
                 "streamyStatsMovieRecommendations",
                 "streamyStatsSeriesRecommendations",
                 "streamyStatsPromotedWatchlists",
@@ -581,12 +568,6 @@ export const SETTINGS_LAYOUT: {
               ],
             },
             { id: "streamystats-headers", rows: ["streamystats-headers"] },
-            {
-              id: "search",
-              name: "Marlin",
-              rows: ["marlinServerUrl", "searchEngine", "marlin-docs"],
-            },
-            { id: "marlin-headers", rows: ["marlin-headers"] },
             {
               id: "kefintweaks",
               name: "KefinTweaks",

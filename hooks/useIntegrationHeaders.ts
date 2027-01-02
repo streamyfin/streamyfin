@@ -25,7 +25,6 @@ export type AskBeforeTrial = (trial: AddressTrial) => void;
 const SERVICES: Record<IntegrationKey, string> = {
   seerr: "Seerr",
   streamystats: "Streamystats",
-  marlin: "Marlin",
 };
 
 /**

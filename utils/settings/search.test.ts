@@ -182,7 +182,7 @@ describe("the search of the settings", () => {
     });
   });
 
-  // Three rows are titled "Custom headers": each says whose they are.
+  // Two rows are titled "Custom headers": each says whose they are.
   it("tells apart the rows that share a title", () => {
     const places = searchSettings(
       buildSearchIndex(tWith(), "ios"),
@@ -191,8 +191,8 @@ describe("the search of the settings", () => {
       .flatMap((page) => page.entries)
       .filter((entry) => entry.title === en.custom_headers.title)
       .map((entry) => entry.place);
-    expect(places).toHaveLength(3);
-    expect(new Set(places).size).toBe(3);
+    expect(places).toHaveLength(2);
+    expect(new Set(places).size).toBe(2);
   });
 
   it.each(["ios", "android"] as const)(

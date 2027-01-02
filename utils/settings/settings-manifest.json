@@ -443,6 +443,7 @@
           "description": "Show personalized recommendations and promoted watchlists from Streamystats on the home page.",
           "settings": [
             "streamyStatsServerUrl",
+            "searchEngine",
             "streamyStatsMovieRecommendations",
             "streamyStatsSeriesRecommendations",
             "streamyStatsPromotedWatchlists"
@@ -450,21 +451,6 @@
         },
         {
           "id": "streamystats-headers",
-          "title": null,
-          "description": null,
-          "settings": []
-        },
-        {
-          "id": "search",
-          "title": "Marlin",
-          "description": null,
-          "settings": [
-            "marlinServerUrl",
-            "searchEngine"
-          ]
-        },
-        {
-          "id": "marlin-headers",
           "title": null,
           "description": null,
           "settings": []
@@ -2708,44 +2694,6 @@
       "scope": "deviceType"
     },
     {
-      "key": "marlinServerUrl",
-      "type": "string",
-      "default": "",
-      "hasDefault": true,
-      "noDefaultReason": null,
-      "wireDefault": null,
-      "wireNote": null,
-      "value": {
-        "kind": "text",
-        "name": null,
-        "members": null
-      },
-      "declared": true,
-      "notDeclaredReason": null,
-      "secret": false,
-      "onlyLocked": null,
-      "title": "URL",
-      "description": "Enter the URL for the Marlin server. The URL should include http or https and optionally the port.",
-      "page": "integrations",
-      "group": "search",
-      "platforms": {
-        "ios": true,
-        "android": true,
-        "tvos": true,
-        "androidtv": true
-      },
-      "control": {
-        "kind": "text",
-        "placeholder": "http(s)://domain.org:port"
-      },
-      "bounds": null,
-      "step": null,
-      "unit": null,
-      "dependsOn": null,
-      "internal": null,
-      "scope": "account"
-    },
-    {
       "key": "matchRefreshRate",
       "type": "boolean",
       "default": false,
@@ -3841,7 +3789,7 @@
     },
     {
       "key": "searchEngine",
-      "type": "\"Marlin\" | \"Jellyfin\" | \"Streamystats\"",
+      "type": "\"Jellyfin\" | \"Streamystats\"",
       "default": "Jellyfin",
       "hasDefault": true,
       "noDefaultReason": null,
@@ -3852,7 +3800,6 @@
         "name": null,
         "members": [
           "Jellyfin",
-          "Marlin",
           "Streamystats"
         ]
       },
@@ -3863,7 +3810,7 @@
       "title": "Search engine",
       "description": null,
       "page": "integrations",
-      "group": "search",
+      "group": "streamystats",
       "platforms": {
         "ios": true,
         "android": true,
@@ -3876,10 +3823,6 @@
           {
             "value": "Jellyfin",
             "label": "Jellyfin"
-          },
-          {
-            "value": "Marlin",
-            "label": "Marlin"
           },
           {
             "value": "Streamystats",
@@ -5702,6 +5645,11 @@
       "key": "enableH265ForChromecast",
       "default": false,
       "reason": "0.56 casts through Streamyfin's own receiver; 0.55 still builds its Chromecast profile from it"
+    },
+    {
+      "key": "marlinServerUrl",
+      "default": "",
+      "reason": "0.57 no longer searches through Marlin; 0.56 and earlier still do, at this address"
     },
     {
       "key": "maxAutoPlayEpisodeCount",

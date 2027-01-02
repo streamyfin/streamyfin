@@ -103,7 +103,7 @@ describe("the choices of a select", () => {
   };
   const NAMED: SettingControl<string> = {
     kind: "select",
-    options: [{ value: "marlin", name: "Marlin" }],
+    options: [{ value: "seerr", name: "Seerr" }],
   };
   const SPEEDS: SettingControl<number> = {
     kind: "select",
@@ -119,7 +119,7 @@ describe("the choices of a select", () => {
       SECONDS as SettingControl<unknown>,
       ["10 s", "30 s"],
     ],
-    ["a proper name as written", NAMED as SettingControl<unknown>, ["Marlin"]],
+    ["a proper name as written", NAMED as SettingControl<unknown>, ["Seerr"]],
   ])("reads %s", (_label, control, labels) => {
     expect(optionsOf(control, env()).map((option) => option.label)).toEqual(
       labels,

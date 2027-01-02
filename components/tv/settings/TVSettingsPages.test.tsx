@@ -225,7 +225,6 @@ describe("a page with rows that have no setting", () => {
           "seerr-headers": Nothing,
           "streamystats-disable": Nothing,
           "streamystats-headers": Nothing,
-          "marlin-headers": Nothing,
           "refresh-plugin-settings": Nothing,
         }}
       />,
@@ -850,14 +849,12 @@ describe("integrations", () => {
     expect(rows()).toEqual([
       "seerr-headers",
       "streamyStatsServerUrl",
+      "searchEngine",
       "streamyStatsMovieRecommendations",
       "streamyStatsSeriesRecommendations",
       "streamyStatsPromotedWatchlists",
       "streamystats-disable",
       "streamystats-headers",
-      "marlinServerUrl",
-      "searchEngine",
-      "marlin-headers",
       "useKefinTweaks",
       "wikidataAwardsEnabled",
       "refresh-plugin-settings",
@@ -865,21 +862,21 @@ describe("integrations", () => {
     expect(preferred()).toEqual(["setting-seerr-headers"]);
   });
 
-  it.each<["streamyStatsServerUrl" | "marlinServerUrl", string, string]>([
-    ["streamyStatsServerUrl", "stats.example.com/", STATS],
-    ["marlinServerUrl", "marlin.example.com", "https://marlin.example.com"],
-    ["marlinServerUrl", "http://down.example.com/", "http://down.example.com"],
-  ])("writes %s typed as %s as %s", async (key, typed, written) => {
+  it.each([
+    ["stats.example.com/", STATS],
+    ["http://down.example.com/", "http://down.example.com"],
+  ])("writes an address typed as %s as %s", async (typed, written) => {
     await open();
-    await type(key, typed);
-    await waitFor(() => expect(stored()[key]).toBe(written));
+    await type("streamyStatsServerUrl", typed);
+    await waitFor(() => expect(stored().streamyStatsServerUrl).toBe(written));
   });
 
   it("types an address on the keyboard made for it", async () => {
     await open();
-    await press("marlinServerUrl");
+    await press("streamyStatsServerUrl");
     expect(
-      screen.getByTestId("setting-marlinServerUrl-field").props.keyboardType,
+      screen.getByTestId("setting-streamyStatsServerUrl-field").props
+        .keyboardType,
     ).toBe("url");
   });
 
@@ -896,12 +893,15 @@ describe("integrations", () => {
 
   // The pick is the device's: another account can have its own address.
   it("reads as Jellyfin with the address of the engine emptied, and keeps the pick", async () => {
-    storeSettings({ marlinServerUrl: STATS, searchEngine: "Marlin" });
+    storeSettings({
+      streamyStatsServerUrl: STATS,
+      searchEngine: "Streamystats",
+    });
     await open();
-    await type("marlinServerUrl", "");
+    await type("streamyStatsServerUrl", "");
     expect(stored()).toMatchObject({
-      marlinServerUrl: "",
-      searchEngine: "Marlin",
+      streamyStatsServerUrl: "",
+      searchEngine: "Streamystats",
     });
     expect(inRow("searchEngine").getByText("Jellyfin")).toBeOnTheScreen();
   });
@@ -947,11 +947,13 @@ describe("integrations", () => {
   );
 
   it("opens no keyboard on an address an administrator set, and keeps it in sight", async () => {
-    lock({ marlinServerUrl: STATS });
+    lock({ streamyStatsServerUrl: STATS });
     await open();
-    await press("marlinServerUrl");
-    expect(screen.queryByTestId("setting-marlinServerUrl-field")).toBeNull();
-    expect(row("marlinServerUrl").getByText(STATS)).toBeOnTheScreen();
+    await press("streamyStatsServerUrl");
+    expect(
+      screen.queryByTestId("setting-streamyStatsServerUrl-field"),
+    ).toBeNull();
+    expect(row("streamyStatsServerUrl").getByText(STATS)).toBeOnTheScreen();
   });
 
   it("says whether the plugin's settings could be read again", async () => {
@@ -971,7 +973,7 @@ describe("integrations", () => {
   });
   const notSent = (name: string) =>
     en.custom_headers.not_sent.replace("{{name}}", name);
-  describe.each(["seerr", "streamystats", "marlin"] as const)(
+  describe.each(["seerr", "streamystats"] as const)(
     "the headers of %s",
     (integration) => {
       const id = `${integration}-headers` as const;

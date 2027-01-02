@@ -180,9 +180,8 @@ describe("what a reset writes", () => {
 });
 
 describe("the addresses and keys a reset takes away", () => {
-  it("are the five typed by hand, and no other setting", () => {
+  it("are the four typed by hand, and no other setting", () => {
     expect([...resetPlan("all", contextOf(CHANGED)).erased].sort()).toEqual([
-      "marlinServerUrl",
       "openSubtitlesApiKey",
       "seerrApiKey",
       "seerrServerUrl",
@@ -194,12 +193,12 @@ describe("the addresses and keys a reset takes away", () => {
     const plan = resetPlan(
       "integrations",
       contextOf(
-        { marlinServerUrl: "https://mine.example" },
-        { marlinServerUrl: offered("https://theirs.example") },
+        { streamyStatsServerUrl: "https://mine.example" },
+        { streamyStatsServerUrl: offered("https://theirs.example") },
       ),
     );
 
-    expect(plan.erased).toEqual(["marlinServerUrl"]);
+    expect(plan.erased).toEqual(["streamyStatsServerUrl"]);
   });
 
   it.each([
@@ -210,8 +209,8 @@ describe("the addresses and keys a reset takes away", () => {
     ],
     [
       "the user emptied the one the server gives",
-      { marlinServerUrl: "" },
-      { marlinServerUrl: offered("https://theirs.example") },
+      { streamyStatsServerUrl: "" },
+      { streamyStatsServerUrl: offered("https://theirs.example") },
     ],
     [
       "the administrator locked it",
@@ -395,7 +394,7 @@ describe("the path of each write", () => {
         seerrServerUrl: "https://seerr.example",
         seerrApiKey: "key",
         autoLoginSeerr: false,
-        marlinServerUrl: "https://marlin.example",
+        streamyStatsServerUrl: "https://stats.example",
       }),
     );
 
@@ -404,7 +403,7 @@ describe("the path of each write", () => {
       seerrApiKey: undefined,
       autoLoginSeerr: true,
     });
-    expect(plan.app).toEqual({ marlinServerUrl: "" });
+    expect(plan.app).toEqual({ streamyStatsServerUrl: "" });
   });
 });
 

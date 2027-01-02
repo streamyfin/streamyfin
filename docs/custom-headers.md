@@ -15,7 +15,7 @@ attached to every request the app makes to that service, and to nothing else.
 | Login → *Advanced: custom headers* (mobile and TV) | Jellyfin, before the first connection |
 | Settings → Network → *Custom headers* (mobile) | Jellyfin, for the connected server |
 | Settings → *Custom headers* (TV) | Jellyfin plus every integration |
-| Settings → Plugins → Seerr / Streamystats / Marlin (mobile) | That integration |
+| Settings → Plugins → Seerr / Streamystats (mobile) | That integration |
 
 Each integration picks one of three sources:
 
@@ -95,14 +95,14 @@ them.
 | Video downloads | `BackgroundDownloader.enqueueDownload(..., headers)`, next to the session's `Authorization` (`withDownloadAuthorization`) |
 | Trickplay, subtitles, posters | `downloadFile(..., customHeaders)` |
 | Music and audiobook streams and artwork | `resolveTrackSource` (`utils/audio/trackSource.ts`) |
-| Seerr / Streamystats / Marlin | `getIntegrationHeaders(key, url)` |
+| Seerr / Streamystats | `getIntegrationHeaders(key, url)` |
 
 ## Rules worth knowing
 
 - **https goes first when there are headers.** An address typed without a scheme
   is tried over http only when https gives no answer at all (refused, timed out,
   TLS error). A status is an answer, whatever it says and even if the body never
-  comes: a refusal, a login page, a 502. This holds for Seerr, Marlin and
+  comes: a refusal, a login page, a 502. This holds for Seerr and
   Streamystats (`resolveServerUrl`) and for the Jellyfin sign-in
   (`checkJellyfinServer`), which then says to type `http://` if that is what the
   server uses, unless https is failing (a 5xx, or an answer that never ends):
@@ -146,7 +146,7 @@ them.
     Seerr address, fails, its error can name that address, but not when only
     https became http or when that address never answered. The sign-in names a
     saved header it could not send first: the redirect can be the gateway's own,
-    to its sign-in page. The other checks (local network address, Marlin,
+    to its sign-in page. The other checks (local network address,
     Streamystats) never name it.
   - In the code: `HeaderScope` is the rule (`modules/network-session`), one per
     platform. The clients of that module apply it on Android,

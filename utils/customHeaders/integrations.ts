@@ -130,7 +130,7 @@ export function getIntegrationHeaderConfig(
   };
 }
 
-const INTEGRATION_KEYS: IntegrationKey[] = ["seerr", "streamystats", "marlin"];
+const INTEGRATION_KEYS: IntegrationKey[] = ["seerr", "streamystats"];
 
 /**
  * Moves the header values an earlier build stored to items that can be read

@@ -2,7 +2,10 @@ import * as SecureStore from "expo-secure-store";
 import { Settings } from "react-native";
 import { createMMKV } from "react-native-mmkv";
 import { MAX_BITRATE_KEY } from "@/constants/Bitrate";
-import { DURABLE_STORAGE_OUTDATED_KEY } from "@/constants/DurableStorage";
+import {
+  DURABLE_STORAGE_BACKUP_PREFIX,
+  DURABLE_STORAGE_OUTDATED_KEY,
+} from "@/constants/DurableStorage";
 import { INACTIVITY_LAST_ACTIVITY_STORAGE_KEY } from "@/constants/Inactivity";
 import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
 import { clearNativeSettings } from "@/test-utils/nativeSettings";
@@ -296,7 +299,7 @@ describe("keepDurableKeysAcrossPurges", () => {
     SETTINGS_BY_ACCOUNT_KEY,
     PLUGIN_SETTINGS_KEY,
     PLUGIN_SETTINGS_ACCOUNT_KEY,
-    ...(["seerr", "streamystats", "marlin"] as const).flatMap((name) => [
+    ...(["seerr", "streamystats"] as const).flatMap((name) => [
       `${INTEGRATION_CONFIG_KEY_PREFIX}${name}`,
       acceptedOriginsKey(name),
     ]),
@@ -307,6 +310,50 @@ describe("keepDurableKeysAcrossPurges", () => {
     purgeCaches();
 
     expect(launch().getString(key)).toBe("{}");
+  });
+
+  // Marlin is gone from the app, and its header values are secrets: migration 9
+  // finds them through the config, which a purge before the update takes away.
+  it.each([
+    ["still there", () => {}],
+    ["purged", purgeCaches],
+  ])("leaves nothing of Marlin's headers, the caches %s", async (_, before) => {
+    const config = `${INTEGRATION_CONFIG_KEY_PREFIX}marlin`;
+    const origins = "custom_headers_origins_marlin";
+    secureStoreValues.set("marlin-secret", "s3cret");
+    const older = launch();
+    older.set("storageSchemaVersion", 8);
+    older.set(
+      config,
+      JSON.stringify({
+        source: "custom",
+        customHeaders: [
+          {
+            key: "X-Gate",
+            value: "",
+            enabled: true,
+            secureValueKey: "marlin-secret",
+          },
+        ],
+      }),
+    );
+    older.set(origins, '["https://marlin.example"]');
+    for (const key of [config, origins]) {
+      const value = older.getString(key) as string;
+      secureStoreValues.set(`${DURABLE_STORAGE_BACKUP_PREFIX}${key}`, value);
+    }
+    before();
+
+    const updated = launch();
+    await Promise.resolve();
+
+    expect(updated.contains(config)).toBe(false);
+    expect(updated.contains(origins)).toBe(false);
+    expect([...secureStoreValues].filter(([, value]) => value)).not.toEqual(
+      expect.arrayContaining([
+        [expect.stringMatching(/marlin/), expect.anything()],
+      ]),
+    );
   });
 
   it("counts a session it restored as left alone past any inactivity timeout", () => {

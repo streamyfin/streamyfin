@@ -14,7 +14,7 @@ of that to the Streamyfin plugin, which builds its admin form and its locks from
 | `scripts/settings-manifest.ts` | Builds the manifest; `bun run settings:manifest` writes it |
 | `utils/settings/rowModel.ts`, `hooks/useSettingRow.ts` | One row's state (value, lock, why it is greyed, whether it opens) and its write, for the phone and the TV |
 | `utils/settings/reset.ts`, `hooks/useResetSettings.ts` | What a reset of a page or of everything writes, by path (the app's, the Jellyfin profile's, Seerr's), and its writing |
-| `utils/accountSettings.ts` | The two settings an account keeps to itself, the addresses of Streamystats and Marlin, stored apart by server and user: `settingsAtom` hands them out with the device's |
+| `utils/accountSettings.ts` | The setting an account keeps to itself, the address of Streamystats, stored apart by server and user: `settingsAtom` hands it out with the device's |
 | `components/settings/rows/` | The phone's rows, one per kind of control, and a group's header and footer |
 | `components/settings/SettingsPage.tsx` | A phone page drawn from the layout, with the Jellyfin profile writer when one of its rows writes to the profile |
 | `components/settings/ResetSettings.tsx` | The phone's link at the bottom of a page, and "Reset all settings" on the settings home |

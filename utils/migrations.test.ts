@@ -12,7 +12,13 @@ jest.mock("@/utils/log", () => ({
 
 // Importing the module pulls in @/utils/mmkv, which lands on the in-memory
 // double — the tests below drive an injected store, not this one.
+import { secureStoreValues } from "@/test-utils/secureStore";
 import { LATEST_SCHEMA_VERSION, runStorageMigrations } from "./migrations";
+
+jest.mock(
+  "expo-secure-store",
+  () => jest.requireActual("@/test-utils/secureStore").secureStoreModule,
+);
 
 const data = new Map<string, boolean | number | string>();
 const store = {
@@ -337,9 +343,8 @@ describe("a default quality of the list before jellyfin-web's", () => {
   });
 });
 
-describe("the addresses of Streamystats and Marlin", () => {
+describe("the address of Streamystats", () => {
   const STATS = "https://stats.example";
-  const MARLIN = "https://marlin.example";
   const read = (key: string) => JSON.parse(data.get(key) as string);
 
   beforeEach(() => {
@@ -348,8 +353,7 @@ describe("the addresses of Streamystats and Marlin", () => {
       "settings",
       JSON.stringify({
         streamyStatsServerUrl: STATS,
-        marlinServerUrl: MARLIN,
-        searchEngine: "Marlin",
+        searchEngine: "Streamystats",
       }),
     );
     // What the plugin's defaults seeded, one of them an address.
@@ -359,7 +363,7 @@ describe("the addresses of Streamystats and Marlin", () => {
     );
   });
 
-  test("go to the account signed in, and leave the device's settings", () => {
+  test("goes to the account signed in, and leaves the device's settings", () => {
     data.set("token", "abc");
     data.set("user", JSON.stringify({ Id: "alice", ServerId: "home" }));
 
@@ -367,11 +371,11 @@ describe("the addresses of Streamystats and Marlin", () => {
 
     expect(read("settingsByAccount")).toEqual({
       "home:alice": {
-        settings: { streamyStatsServerUrl: STATS, marlinServerUrl: MARLIN },
+        settings: { streamyStatsServerUrl: STATS },
         applied: { streamyStatsServerUrl: STATS },
       },
     });
-    expect(read("settings")).toEqual({ searchEngine: "Marlin" });
+    expect(read("settings")).toEqual({ searchEngine: "Streamystats" });
     expect(read("STREAMYFIN_PLUGIN_APPLIED_DEFAULTS")).toEqual({
       skipIntro: "auto",
     });
@@ -380,13 +384,10 @@ describe("the addresses of Streamystats and Marlin", () => {
   });
 
   // Emptied by the user: seeded again, it would land over the next one typed.
-  test("leave the account the default of the server it emptied", () => {
+  test("leaves the account the default of the server it emptied", () => {
     data.set("token", "abc");
     data.set("user", JSON.stringify({ Id: "alice", ServerId: "home" }));
-    data.set(
-      "settings",
-      JSON.stringify({ streamyStatsServerUrl: "", marlinServerUrl: "" }),
-    );
+    data.set("settings", JSON.stringify({ streamyStatsServerUrl: "" }));
 
     runStorageMigrations(store);
 
@@ -395,25 +396,25 @@ describe("the addresses of Streamystats and Marlin", () => {
     });
   });
 
-  // Nobody can say whose they are: kept for whoever signs in next, that
+  // Nobody can say whose it is: kept for whoever signs in next, that
   // account's token would go to an address it never typed.
   test.each([
     ["nobody signed in", undefined],
     ["a user left behind without a session", { Id: "alice" }],
-  ])("are dropped with %s", (_who, user) => {
+  ])("is dropped with %s", (_who, user) => {
     if (user) data.set("user", JSON.stringify(user));
 
     runStorageMigrations(store);
 
     expect(data.has("settingsByAccount")).toBe(false);
-    expect(read("settings")).toEqual({ searchEngine: "Marlin" });
+    expect(read("settings")).toEqual({ searchEngine: "Streamystats" });
     expect(read("STREAMYFIN_PLUGIN_APPLIED_DEFAULTS")).toEqual({
       skipIntro: "auto",
     });
   });
 
   // The device's copy is gone by then: the account's is the only one.
-  test("stay with the account when the end of the move is tried again", () => {
+  test("stays with the account when the end of the move is tried again", () => {
     data.set("token", "abc");
     data.set("user", JSON.stringify({ Id: "alice", ServerId: "home" }));
     runStorageMigrations({
@@ -430,7 +431,7 @@ describe("the addresses of Streamystats and Marlin", () => {
     runStorageMigrations(store);
 
     expect(read("settingsByAccount")["home:alice"]).toEqual({
-      settings: { streamyStatsServerUrl: STATS, marlinServerUrl: MARLIN },
+      settings: { streamyStatsServerUrl: STATS },
       applied: { streamyStatsServerUrl: STATS },
     });
     expect(read("STREAMYFIN_PLUGIN_APPLIED_DEFAULTS")).toEqual({
@@ -438,7 +439,7 @@ describe("the addresses of Streamystats and Marlin", () => {
     });
   });
 
-  test("leave a device that never had one as it is", () => {
+  test("leaves a device that never had one as it is", () => {
     data.set("token", "abc");
     data.set("user", JSON.stringify({ Id: "alice", ServerId: "home" }));
     data.set("settings", JSON.stringify({ searchEngine: "Jellyfin" }));
@@ -452,19 +453,17 @@ describe("the addresses of Streamystats and Marlin", () => {
 
   // The integrations' headers went to whatever address was in force: they
   // still go there after the update, and nowhere else.
-  test("are the ones the custom headers may go to", () => {
+  test("is the one the custom headers may go to", () => {
     data.set(
       "settings",
       JSON.stringify({
         streamyStatsServerUrl: `${STATS}/base/`,
-        marlinServerUrl: MARLIN,
         seerrServerUrl: "",
       }),
     );
     data.set(
       "STREAMYFIN_PLUGIN_SETTINGS",
       JSON.stringify({
-        marlinServerUrl: { locked: true, value: "https://plugin.example" },
         streamyStatsServerUrl: { locked: false, value: "https://no.example" },
         seerrServerUrl: { locked: false, value: "https://seerr.example" },
       }),
@@ -473,9 +472,6 @@ describe("the addresses of Streamystats and Marlin", () => {
     runStorageMigrations(store);
 
     expect(read("custom_headers_origins_streamystats")).toEqual([STATS]);
-    expect(read("custom_headers_origins_marlin")).toEqual([
-      "https://plugin.example",
-    ]);
     expect(read("custom_headers_origins_seerr")).toEqual([
       "https://seerr.example",
     ]);
@@ -496,7 +492,7 @@ describe("the addresses of Streamystats and Marlin", () => {
         },
       },
     ],
-  ])("are found under Seerr's earlier names, %s", (_, stored) => {
+  ])("is found under Seerr's earlier names, %s", (_, stored) => {
     for (const [key, value] of Object.entries(stored)) {
       data.set(key, JSON.stringify(value));
     }
@@ -507,7 +503,7 @@ describe("the addresses of Streamystats and Marlin", () => {
   });
 
   // "Use the Jellyfin headers" agrees to those of that server, and no other's.
-  test("are agreed to for the Jellyfin server connected too", () => {
+  test("is agreed to for the Jellyfin server connected too", () => {
     data.set("serverUrl", "https://jellyfin.example/base");
     runStorageMigrations(store);
     expect(read("custom_headers_origins_streamystats")).toEqual([
@@ -516,11 +512,113 @@ describe("the addresses of Streamystats and Marlin", () => {
     ]);
   });
 
-  test("let the headers go nowhere when there is none", () => {
-    data.set("settings", JSON.stringify({ marlinServerUrl: "marlin" }));
+  test("lets the headers go nowhere when there is none", () => {
+    data.set("settings", JSON.stringify({ streamyStatsServerUrl: "stats" }));
     runStorageMigrations(store);
     expect(
       [...data.keys()].filter((key) => key.startsWith("custom_headers_")),
     ).toEqual([]);
+  });
+});
+
+describe("Marlin, which the app no longer searches through", () => {
+  const MARLIN = "https://marlin.example";
+  const STATS = "https://stats.example";
+  const read = (key: string) => JSON.parse(data.get(key) as string);
+
+  beforeEach(() => {
+    data.set("storageSchemaVersion", 8);
+    secureStoreValues.clear();
+  });
+
+  test("leaves the settings, and every account's", () => {
+    data.set(
+      "settings",
+      JSON.stringify({ searchEngine: "Marlin", skipIntro: "none" }),
+    );
+    data.set(
+      "STREAMYFIN_PLUGIN_APPLIED_DEFAULTS",
+      JSON.stringify({ searchEngine: "Marlin", skipIntro: "auto" }),
+    );
+    data.set(
+      "settingsByAccount",
+      JSON.stringify({
+        "home:alice": {
+          settings: { streamyStatsServerUrl: STATS, marlinServerUrl: MARLIN },
+          applied: { marlinServerUrl: MARLIN },
+        },
+        "home:bob": { settings: { marlinServerUrl: MARLIN } },
+      }),
+    );
+
+    runStorageMigrations(store);
+
+    expect(read("settings")).toEqual({ skipIntro: "none" });
+    expect(read("STREAMYFIN_PLUGIN_APPLIED_DEFAULTS")).toEqual({
+      skipIntro: "auto",
+    });
+    expect(read("settingsByAccount")).toEqual({
+      "home:alice": { settings: { streamyStatsServerUrl: STATS }, applied: {} },
+      "home:bob": { settings: {} },
+    });
+  });
+
+  // 0.56 kept the address with the device's settings.
+  test("leaves nothing of an update from 0.56", () => {
+    data.set("storageSchemaVersion", 5);
+    data.set("token", "abc");
+    data.set("user", JSON.stringify({ Id: "alice", ServerId: "home" }));
+    data.set(
+      "settings",
+      JSON.stringify({ searchEngine: "Marlin", marlinServerUrl: MARLIN }),
+    );
+
+    runStorageMigrations(store);
+
+    expect(read("settings")).toEqual({});
+    expect(JSON.stringify([...data])).not.toMatch(/marlin/i);
+  });
+
+  test("takes its custom headers along, secret values included", async () => {
+    const row = (secureValueKey: string) => ({
+      key: "X-Gate",
+      value: "",
+      enabled: true,
+      secureValueKey,
+    });
+    secureStoreValues.set("marlin-secret", "s3cret");
+    secureStoreValues.set("seerr-secret", "s3cret");
+    for (const name of ["marlin", "seerr"]) {
+      data.set(
+        `custom_headers_config_${name}`,
+        JSON.stringify({
+          source: "custom",
+          customHeaders: [row(`${name}-secret`)],
+        }),
+      );
+      data.set(`custom_headers_origins_${name}`, JSON.stringify([MARLIN]));
+    }
+
+    runStorageMigrations(store);
+    await Promise.resolve();
+
+    expect([...secureStoreValues.keys()]).toEqual(["seerr-secret"]);
+    expect(
+      [...data.keys()].filter((key) => key.startsWith("custom_headers_")),
+    ).toEqual(["custom_headers_config_seerr", "custom_headers_origins_seerr"]);
+  });
+
+  test("touches no one who searches through another engine", () => {
+    const settings = JSON.stringify({ searchEngine: "Streamystats" });
+    const byAccount = JSON.stringify({
+      "home:alice": { settings: { streamyStatsServerUrl: STATS } },
+    });
+    data.set("settings", settings);
+    data.set("settingsByAccount", byAccount);
+
+    runStorageMigrations(store);
+
+    expect(data.get("settings")).toBe(settings);
+    expect(data.get("settingsByAccount")).toBe(byAccount);
   });
 });

@@ -519,7 +519,10 @@ describe("Seerr, in the integrations' reset", () => {
   });
 
   it("stays signed in when only another integration was changed", async () => {
-    set({ marlinServerUrl: "https://marlin.example", searchEngine: "Marlin" });
+    set({
+      streamyStatsServerUrl: "https://stats.example",
+      searchEngine: "Streamystats",
+    });
     serve({
       seerrServerUrl: { locked: false, value: "https://seerr.example" },
     });
@@ -530,7 +533,7 @@ describe("Seerr, in the integrations' reset", () => {
     await answer("Reset");
 
     expect(stored()).toMatchObject({
-      marlinServerUrl: "",
+      streamyStatsServerUrl: "",
       searchEngine: "Jellyfin",
     });
     expect(seerr.seerrUser).toEqual({ id: 7 });
@@ -608,7 +611,6 @@ describe("the question before an address or a key is erased", () => {
     seerrServerUrl: "https://seerr.example",
     seerrApiKey: "my-key",
     streamyStatsServerUrl: "https://stats.example",
-    marlinServerUrl: "https://marlin.example",
   };
 
   it("names the one address typed, and nothing else", async () => {
@@ -636,7 +638,6 @@ describe("the question before an address or a key is erased", () => {
         TEXTS.erases_seerr_address,
         TEXTS.erases_seerr_key,
         TEXTS.erases_streamystats_address,
-        TEXTS.erases_marlin_address,
         TEXTS.seerr_sign_in_again,
       ].sort(),
     );
@@ -668,7 +669,6 @@ describe("the question before an address or a key is erased", () => {
 
     expect(stored()).toMatchObject({
       streamyStatsServerUrl: "",
-      marlinServerUrl: "",
       useKefinTweaks: false,
     });
     expect(stored().seerrServerUrl).toBeUndefined();
@@ -678,11 +678,11 @@ describe("the question before an address or a key is erased", () => {
 
   // An address still being looked for is saved when its server answers.
   it("is asked again when what goes changed while it was open", async () => {
-    set({ marlinServerUrl: MINE.marlinServerUrl });
+    set({ seerrServerUrl: MINE.seerrServerUrl });
     await show(<IntegrationsSettingsPage />);
     await fireEvent.press(link());
     const both = {
-      marlinServerUrl: MINE.marlinServerUrl,
+      seerrServerUrl: MINE.seerrServerUrl,
       streamyStatsServerUrl: MINE.streamyStatsServerUrl,
     };
     await act(async () => set(both));
@@ -692,25 +692,33 @@ describe("the question before an address or a key is erased", () => {
     expect(store.get(settingsAtom)).toMatchObject(both);
     expect(alert).toHaveBeenCalledTimes(2);
     expect(alert.mock.calls[1][1]?.split("\n\n").sort()).toEqual(
-      [TEXTS.erases_streamystats_address, TEXTS.erases_marlin_address].sort(),
+      [
+        TEXTS.erases_seerr_address,
+        TEXTS.erases_streamystats_address,
+        TEXTS.seerr_sign_in_again,
+      ].sort(),
     );
 
     await answer("Reset");
 
     expect(alert).toHaveBeenCalledTimes(2);
-    expect(stored()).toMatchObject({
-      streamyStatsServerUrl: "",
-      marlinServerUrl: "",
-    });
+    expect(stored().streamyStatsServerUrl).toBe("");
+    expect(stored().seerrServerUrl).toBeUndefined();
   });
 
   it("is not asked again when nothing typed is left to lose", async () => {
-    set({ marlinServerUrl: MINE.marlinServerUrl, useKefinTweaks: true });
+    set({
+      streamyStatsServerUrl: MINE.streamyStatsServerUrl,
+      useKefinTweaks: true,
+    });
     await show(<IntegrationsSettingsPage />);
     await fireEvent.press(link());
     await act(async () =>
       serve({
-        marlinServerUrl: { locked: true, value: "https://theirs.example" },
+        streamyStatsServerUrl: {
+          locked: true,
+          value: "https://theirs.example",
+        },
       }),
     );
 
@@ -761,9 +769,15 @@ describe("the question before an address or a key is erased", () => {
     ["only switches changed", { useKefinTweaks: true }, undefined],
     [
       "the administrator locked the address",
-      { useKefinTweaks: true, marlinServerUrl: MINE.marlinServerUrl },
       {
-        marlinServerUrl: { locked: true, value: "https://theirs.example" },
+        useKefinTweaks: true,
+        streamyStatsServerUrl: MINE.streamyStatsServerUrl,
+      },
+      {
+        streamyStatsServerUrl: {
+          locked: true,
+          value: "https://theirs.example",
+        },
       },
     ],
   ])("is not asked when %s", async (_label, own, plugin) => {
@@ -877,7 +891,10 @@ describe("the reset of every setting", () => {
 
   // The search tab stays mounted, and its queries do not name their engine.
   it("asks the searches again, away from the integrations' page", async () => {
-    set({ marlinServerUrl: "https://marlin.example", searchEngine: "Marlin" });
+    set({
+      streamyStatsServerUrl: "https://stats.example",
+      searchEngine: "Streamystats",
+    });
     const invalidate = jest.spyOn(QueryClient.prototype, "invalidateQueries");
     await ask();
     await waitFor(() => expect(stored().subtitleMode).toBe("Always"));

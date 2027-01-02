@@ -61,11 +61,11 @@ describe("the custom headers of an integration", () => {
     expect(sentTo(STATS)).toEqual(HEADERS);
     expect(sentTo("https://other.example")).toEqual(HEADERS);
     updateIntegrationHeaderConfig(
-      "marlin",
+      "seerr",
       { source: "custom", customHeaders: [] },
       undefined,
     );
-    expect(getIntegrationHeaders("marlin", STATS)).toEqual({});
+    expect(getIntegrationHeaders("seerr", STATS)).toEqual({});
   });
 
   // A new secret was agreed to for the address it was typed over, no other.

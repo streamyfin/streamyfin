@@ -3,16 +3,12 @@ import { storage } from "@/utils/mmkv";
 
 /**
  * The settings an account keeps to itself. Streamystats is sent the Jellyfin
- * token of whoever is signed in, and Marlin what they search for: an address
- * one account typed must not receive the next one's. Every other setting is
- * the device's.
+ * token of whoever is signed in: an address one account typed must not receive
+ * the next one's. Every other setting is the device's.
  *
  * Read by the storage migrations, so without the settings atoms.
  */
-export const ACCOUNT_SETTING_KEYS = [
-  "streamyStatsServerUrl",
-  "marlinServerUrl",
-] as const;
+export const ACCOUNT_SETTING_KEYS = ["streamyStatsServerUrl"] as const;
 type AccountSettingKey = (typeof ACCOUNT_SETTING_KEYS)[number];
 
 interface AccountRecord {

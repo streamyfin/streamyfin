@@ -58,7 +58,7 @@ const server = (
 
 const resolvedSettings = plugin({
   subtitleSize: { locked: true, value: 120 },
-  marlinServerUrl: { locked: false, value: "https://marlin.example" },
+  streamyStatsServerUrl: { locked: false, value: "https://stats.example" },
 });
 
 describe("readPluginSettings", () => {

@@ -83,9 +83,6 @@ const IntegrationUrlRow = ({
 const StreamystatsUrlRow = (props: TVTextRowProps) => (
   <IntegrationUrlRow {...props} integration='streamystats' />
 );
-const MarlinUrlRow = (props: TVTextRowProps) => (
-  <IntegrationUrlRow {...props} integration='marlin' />
-);
 
 const DisableStreamystats = ({ about, preferred }: TVRowPlacement) => {
   const { t } = useTranslation();
@@ -137,14 +134,10 @@ const INTEGRATION_PIECES = {
   "streamystats-headers": (row: TVRowPlacement) => (
     <IntegrationHeaders {...row} integration='streamystats' />
   ),
-  "marlin-headers": (row: TVRowPlacement) => (
-    <IntegrationHeaders {...row} integration='marlin' />
-  ),
   "refresh-plugin-settings": RefreshPluginSettings,
 };
 const INTEGRATION_TEXT_ROWS = {
   streamyStatsServerUrl: StreamystatsUrlRow,
-  marlinServerUrl: MarlinUrlRow,
 };
 
 export const IntegrationsTVPage = () => {

@@ -167,7 +167,7 @@ describe("the root of the TV settings", () => {
   it("says on the left what the page under the focus holds", async () => {
     await show();
     await fireEvent(row("page-integrations"), "focus");
-    for (const name of ["Seerr", "Streamystats", "Marlin", "KefinTweaks"]) {
+    for (const name of ["Seerr", "Streamystats", "KefinTweaks"]) {
       expect(panel().getByText(new RegExp(name))).toBeOnTheScreen();
     }
 

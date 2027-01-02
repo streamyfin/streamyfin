@@ -691,7 +691,7 @@ describe("a Seerr client replaced by another", () => {
       await act(async () =>
         store.set(pluginSettingsAtom, {
           ...store.get(pluginSettingsAtom),
-          marlinServerUrl: { locked: false, value: "https://m.example" },
+          streamyStatsServerUrl: { locked: false, value: "https://s.example" },
         } as never),
       );
 

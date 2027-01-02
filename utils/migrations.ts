@@ -27,6 +27,7 @@ import {
   INTEGRATION_ADDRESS_KEYS,
   originOf,
 } from "@/utils/customHeaders/origins";
+import { deleteSecureCustomHeaderValues } from "@/utils/customHeaders/secureValues";
 import type { IntegrationKey } from "@/utils/customHeaders/types";
 import { isPlainObject } from "@/utils/errors";
 import { writeErrorLog, writeInfoLog } from "@/utils/log";
@@ -190,7 +191,7 @@ const MIGRATIONS: Migration[] = [
   {
     version: 6,
     description:
-      "give the addresses of Streamystats and Marlin, kept for the whole device until now, to the account signed in",
+      "give the address of Streamystats, kept for the whole device until now, to the account signed in",
     run: (store) => {
       const stored = readStoredObject(store, SETTINGS_KEY) ?? {};
       acceptAddressesInForce(store, stored);
@@ -273,6 +274,45 @@ const MIGRATIONS: Migration[] = [
         stored.defaultBitrate = offered;
         store.set(key, JSON.stringify(stored));
       }
+    },
+  },
+  {
+    version: 9,
+    description:
+      "forget Marlin, which the app no longer searches through: its address, its custom headers, and the pick of it",
+    run: (store) => {
+      for (const key of [SETTINGS_KEY, PLUGIN_APPLIED_DEFAULTS_KEY]) {
+        const stored = readStoredObject(store, key);
+        if (!stored) continue;
+        const picked = stored.searchEngine === "Marlin";
+        if (!picked && !("marlinServerUrl" in stored)) continue;
+        delete stored.marlinServerUrl;
+        // Left out, it is the app's default: Jellyfin.
+        if (picked) delete stored.searchEngine;
+        store.set(key, JSON.stringify(stored));
+      }
+
+      const byAccount = readStoredObject(store, SETTINGS_BY_ACCOUNT_KEY);
+      let forgotten = false;
+      for (const record of Object.values(byAccount ?? {})) {
+        if (!isPlainObject(record)) continue;
+        for (const own of [record.settings, record.applied]) {
+          if (!isPlainObject(own) || !("marlinServerUrl" in own)) continue;
+          delete own.marlinServerUrl;
+          forgotten = true;
+        }
+      }
+      if (forgotten) {
+        store.set(SETTINGS_BY_ACCOUNT_KEY, JSON.stringify(byAccount));
+      }
+
+      // The values are secrets in SecureStore, which only these rows lead to.
+      const headers = readStoredObject(store, "custom_headers_config_marlin");
+      if (Array.isArray(headers?.customHeaders)) {
+        deleteSecureCustomHeaderValues(headers.customHeaders);
+      }
+      store.remove("custom_headers_config_marlin");
+      store.remove("custom_headers_origins_marlin");
     },
   },
 ];

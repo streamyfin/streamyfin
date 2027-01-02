@@ -140,18 +140,18 @@ describe("makeIntegrationHeadersReadableWhileLocked", () => {
 
   test("leaves an integration with nothing to move as it is", () => {
     updateIntegrationHeaderConfig(
-      "marlin",
+      "seerr",
       {
         source: "jellyfin",
         customHeaders: [],
       },
       undefined,
     );
-    const config = storage.getString("custom_headers_config_marlin");
+    const config = storage.getString("custom_headers_config_seerr");
 
     makeIntegrationHeadersReadableWhileLocked();
 
-    expect(storage.getString("custom_headers_config_marlin")).toBe(config);
+    expect(storage.getString("custom_headers_config_seerr")).toBe(config);
   });
 });
 
@@ -160,15 +160,15 @@ test("an integration does not save a header that cannot be sent", () => {
   clearMmkv();
   clearSecureStore();
   updateIntegrationHeaderConfig(
-    "marlin",
+    "streamystats",
     {
       source: "custom",
       customHeaders: [header("X-Accent", "clé"), header("X-Plain", "abc")],
     },
-    "https://marlin.example.com",
+    "https://stats.example.com",
   );
 
-  expect(getIntegrationHeaderConfig("marlin").customHeaders).toEqual([
+  expect(getIntegrationHeaderConfig("streamystats").customHeaders).toEqual([
     expect.objectContaining(header("X-Plain", "abc")),
   ]);
 });
@@ -178,18 +178,18 @@ test("an integration keeps a row just added when its name is spoiled", () => {
   clearSecureStore();
   const save = (row: CustomHeader) =>
     updateIntegrationHeaderConfig(
-      "marlin",
+      "streamystats",
       { source: "custom", customHeaders: [row] },
-      "https://marlin.example.com",
+      "https://stats.example.com",
     );
   const added = { ...header("X-Plain", "abc"), rowId: "row-1" };
   save(added);
   save({ ...added, key: "X-Plainé" });
 
-  expect(getIntegrationHeaderConfig("marlin").customHeaders).toEqual([
+  expect(getIntegrationHeaderConfig("streamystats").customHeaders).toEqual([
     expect.objectContaining(header("X-Plain", "abc")),
   ]);
-  expect(storage.getString("custom_headers_config_marlin")).not.toContain(
+  expect(storage.getString("custom_headers_config_streamystats")).not.toContain(
     "row-1",
   );
 });

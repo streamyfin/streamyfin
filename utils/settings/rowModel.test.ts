@@ -567,14 +567,12 @@ describe("the player section", () => {
   it.each<[string, Partial<Settings>, Settings["searchEngine"]]>([
     ["has no address for it", { searchEngine: "Streamystats" }, "Jellyfin"],
     [
-      "has the address of another",
-      { searchEngine: "Marlin", streamyStatsServerUrl: "https://s.example" },
-      "Jellyfin",
-    ],
-    [
       "has its address",
-      { searchEngine: "Marlin", marlinServerUrl: "https://m.example" },
-      "Marlin",
+      {
+        searchEngine: "Streamystats",
+        streamyStatsServerUrl: "https://s.example",
+      },
+      "Streamystats",
     ],
   ])(
     "shows the engine that answers when the account %s",
@@ -710,7 +708,8 @@ describe("the reference a row resets to", () => {
 
   it("reads an empty text and no text as the same", () => {
     expect(
-      rowOf("marlinServerUrl", { stored: { marlinServerUrl: "" } }).changed,
+      rowOf("streamyStatsServerUrl", { stored: { streamyStatsServerUrl: "" } })
+        .changed,
     ).toBe(false);
   });
 

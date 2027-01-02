@@ -137,7 +137,6 @@ const { mock } = store.get(apiAtom) as unknown as {
 };
 const TEXTS = en.home.settings.reset;
 const MINE = {
-  marlinServerUrl: "https://marlin.mine.example",
   streamyStatsServerUrl: "https://stats.mine.example",
 };
 
@@ -310,7 +309,7 @@ describe("the reset of a TV page", () => {
 
 describe("the question before an address or a key is erased", () => {
   it("is a page, on Cancel, that names what goes", async () => {
-    set({ marlinServerUrl: MINE.marlinServerUrl });
+    set(MINE);
     await show("integrations");
     await press("reset-page");
 
@@ -318,7 +317,9 @@ describe("the question before an address or a key is erased", () => {
     expect(appRouter.push).toHaveBeenCalledTimes(1);
     expect(appRouter.push).toHaveBeenCalledWith(ROUTE);
     expect(question().getByText(TEXTS.page_confirm_title)).toBeOnTheScreen();
-    expect(question().getByText(TEXTS.erases_marlin_address)).toBeOnTheScreen();
+    expect(
+      question().getByText(TEXTS.erases_streamystats_address),
+    ).toBeOnTheScreen();
     expect(question().getByText("Settings › Integrations")).toBeOnTheScreen();
     expect(
       screen
@@ -367,17 +368,25 @@ describe("the question before an address or a key is erased", () => {
     await nextFrame();
 
     expect(appRouter.back).toHaveBeenCalledTimes(1);
-    expect(stored().marlinServerUrl).toBeFalsy();
     expect(stored().streamyStatsServerUrl).toBeFalsy();
     expect(stored().useKefinTweaks).toBe(false);
     expect(focusedLast()).toBe("setting-reset-page");
   });
 
   it("is asked again when what goes changed under it", async () => {
-    set({ marlinServerUrl: MINE.marlinServerUrl });
+    const onConfirm = jest.fn();
+    let goes = [TEXTS.erases_streamystats_address];
     await show("integrations");
-    await press("reset-page");
-    await act(async () => set(MINE));
+    await act(async () =>
+      store.set(tvConfirmAtom, {
+        title: TEXTS.page_confirm_title,
+        sentences: () => goes,
+        confirmLabel: "Reset",
+        place: "Settings",
+        onConfirm,
+      }),
+    );
+    goes = [...goes, TEXTS.erases_opensubtitles_key];
 
     // Twice in a batch, as Android can send it: no answer to what is not shown.
     const yes = row("confirm-accept")!;
@@ -386,15 +395,15 @@ describe("the question before an address or a key is erased", () => {
       void fireEvent.press(yes);
     });
     expect(appRouter.back).not.toHaveBeenCalled();
-    expect(store.get(settingsAtom)).toMatchObject(MINE);
+    expect(onConfirm).not.toHaveBeenCalled();
     expect(
-      question().getByText(new RegExp(TEXTS.erases_streamystats_address)),
+      question().getByText(new RegExp(TEXTS.erases_opensubtitles_key)),
     ).toBeOnTheScreen();
     expect(focusedLast()).toBe("setting-confirm-cancel");
 
     await press("confirm-accept");
     expect(appRouter.back).toHaveBeenCalledTimes(1);
-    expect(stored().streamyStatsServerUrl).toBeFalsy();
+    expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
   it("is not asked again when nothing typed is left to lose", async () => {
@@ -403,14 +412,13 @@ describe("the question before an address or a key is erased", () => {
     await press("reset-page");
     await act(async () =>
       serve({
-        marlinServerUrl: { locked: true, value: "https://theirs.example" },
         streamyStatsServerUrl: { locked: true, value: "https://b.example" },
       }),
     );
     await press("confirm-accept");
     expect(appRouter.back).toHaveBeenCalledTimes(1);
     expect(stored().useKefinTweaks).toBe(false);
-    expect(store.get(settingsAtom)?.marlinServerUrl).toBe(MINE.marlinServerUrl);
+    expect(store.get(settingsAtom)).toMatchObject(MINE);
   });
 });
 
@@ -470,7 +478,7 @@ describe("the reset of every setting", () => {
       // The user's own consent.
       sentryEnabled: false,
     });
-    expect(stored().marlinServerUrl).toBeFalsy();
+    expect(stored().streamyStatsServerUrl).toBeFalsy();
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(TEXTS.all_done),
     );
@@ -511,14 +519,14 @@ describe("the reset of every setting", () => {
 
   it("keeps the private headers", async () => {
     updateIntegrationHeaderConfig(
-      "marlin",
+      "streamystats",
       {
         source: "custom",
         customHeaders: [{ key: "X-A", value: "b", enabled: true }],
       },
       undefined,
     );
-    const before = getIntegrationHeaderConfig("marlin");
+    const before = getIntegrationHeaderConfig("streamystats");
     set({ skipIntro: "none" });
     await show("root");
     await press("reset-all");
@@ -526,7 +534,7 @@ describe("the reset of every setting", () => {
     await nextFrame();
     expect(stored().skipIntro).toBe(defaultValues.skipIntro);
     expect(before.customHeaders).toHaveLength(1);
-    expect(getIntegrationHeaderConfig("marlin")).toEqual(before);
+    expect(getIntegrationHeaderConfig("streamystats")).toEqual(before);
   });
 });
 
@@ -637,7 +645,7 @@ describe("the question before the headers go to another address", () => {
     expect(getIntegrationHeaders("streamystats", NEW)).toEqual(HEADERS);
     expect(row(send)).toBeNull();
     expect(focusedLast()).toBe("setting-streamystats-headers");
-    expect(row("marlin-send-headers")).toBeNull();
+    expect(row("seerr-send-headers")).toBeNull();
   });
 });
 

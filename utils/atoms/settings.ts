@@ -473,10 +473,9 @@ export type HomeHeroMediaType = "movie" | "tv";
 export type Settings = {
   home?: Home | null;
   preferedLanguage?: string;
-  searchEngine: "Marlin" | "Jellyfin" | "Streamystats";
+  searchEngine: "Jellyfin" | "Streamystats";
   /** Video player backend. Defaults to ExoPlayer on Android TV and MPV elsewhere when unset (see getActiveVideoPlayer). */
   videoPlayer?: VideoPlayer;
-  marlinServerUrl?: string;
   streamyStatsServerUrl?: string;
   streamyStatsMovieRecommendations?: boolean;
   streamyStatsSeriesRecommendations?: boolean;
@@ -709,7 +708,6 @@ export const defaultValues: Settings = {
   searchEngine: "Jellyfin",
   // videoPlayer intentionally undefined — resolved at runtime via
   // getActiveVideoPlayer(): ExoPlayer on Android TV, MPV elsewhere.
-  marlinServerUrl: "",
   streamyStatsServerUrl: "",
   streamyStatsMovieRecommendations: false,
   streamyStatsSeriesRecommendations: false,
@@ -1176,6 +1174,18 @@ const migratePluginSettings = (
   ) {
     delete migrated.tvTypographyScale;
   }
+  // The app no longer searches through Marlin, and the plugin still offers it to
+  // the apps that do. A lock on it holds, on Jellyfin; unlocked, it proposes
+  // nothing. The address would only be seeded into the user's settings.
+  const engine = migrated.searchEngine as Lockable<unknown> | undefined;
+  if (engine?.value === "Marlin") {
+    if (engine.locked) {
+      migrated.searchEngine = { ...engine, value: defaultValues.searchEngine };
+    } else {
+      delete migrated.searchEngine;
+    }
+  }
+  delete migrated.marlinServerUrl;
   const legacy = migrated.showTVHeroCarousel;
   if (migrated.showHeroCarousel === undefined && legacy !== undefined) {
     migrated.showHeroCarousel = legacy;
@@ -1222,8 +1232,8 @@ export const pluginSettlingAtom = atom((get) => {
  * mutation helpers and a load effect.
  *
  * The plugin's settings outlive a switch of account until the next account's
- * arrive. Its Streamystats and Marlin addresses do not apply meanwhile: the
- * account's token would go to a server that may not be its own.
+ * arrive. Its Streamystats address does not apply meanwhile: the account's
+ * token would go to a server that may not be its own.
  */
 export const effectiveSettingsAtom = atom<Settings>((get) => {
   const plugin = get(pluginSettingsAtom);

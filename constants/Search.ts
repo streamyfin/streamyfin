@@ -4,7 +4,7 @@ import type { PersonKind } from "@jellyfin/sdk/lib/generated-client/models";
 export const SEARCH_RESULT_LIMIT = 10;
 
 /**
- * How long Streamystats or Marlin gets to answer a search, in milliseconds,
+ * How long Streamystats gets to answer a search, in milliseconds,
  * before Jellyfin is asked instead. Neither axios nor the platforms give up on
  * their own, and a search is waited for.
  */

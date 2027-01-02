@@ -1222,32 +1222,13 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     scope: "account",
     lockable: true,
   },
-  marlinServerUrl: {
-    kind: "text",
-    default: "",
-    control: {
-      kind: "text",
-      placeholderKey:
-        "home.settings.plugins.marlin_search.server_url_placeholder",
-    },
-    titleKey: "home.settings.plugins.marlin_search.url",
-    descriptionKey: "home.settings.plugins.marlin_search.marlin_search_hint",
-    platforms: EVERYWHERE,
-    scope: "account",
-    lockable: true,
-  },
   searchEngine: {
     kind: "enum",
-    tsType: '"Marlin" | "Jellyfin" | "Streamystats"',
+    tsType: '"Jellyfin" | "Streamystats"',
     default: "Jellyfin",
     control: selectOf<Settings["searchEngine"]>()([
       { value: "Jellyfin", name: "Jellyfin" },
-      // Asked without an address, either answers every search with nothing.
-      {
-        value: "Marlin",
-        name: "Marlin",
-        enabledWhen: { kind: "settingFilled", key: "marlinServerUrl" },
-      },
+      // Asked without an address, it answers every search with nothing.
       {
         value: "Streamystats",
         name: "Streamystats",
@@ -1557,7 +1538,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
 };
 
-/** Keys the app no longer has, served by the plugin to the 0.55 apps still in use. */
+/** Keys the app no longer has, served by the plugin to the older apps still in use. */
 export const RETIRED_SETTINGS: readonly RetiredSetting[] = [
   {
     key: "enableH265ForChromecast",
@@ -1570,6 +1551,12 @@ export const RETIRED_SETTINGS: readonly RetiredSetting[] = [
     default: 3,
     reason:
       "0.56 replaced it with stillWatchingPreset and reads it only to carry it over",
+  },
+  {
+    key: "marlinServerUrl",
+    default: "",
+    reason:
+      "0.57 no longer searches through Marlin; 0.56 and earlier still do, at this address",
   },
 ];
 
