@@ -8,9 +8,16 @@ import { Platform, StyleSheet, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import { LibraryItemCard } from "@/components/library/LibraryItemCard";
+import { libraryGridColumns } from "@/components/library/libraryGridColumns";
+import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useSettings } from "@/utils/atoms/settings";
+
+const PAGE_PADDING = 17;
+
+/** Between two cards of the grid: half of it on each side of a column. */
+const GRID_GAP = 12;
 
 export const Libraries: React.FC = () => {
   const [api] = useAtom(apiAtom);
@@ -62,6 +69,14 @@ export const Libraries: React.FC = () => {
   }, [data, api, queryClient, user?.Id]);
 
   const insets = useSafeAreaInsets();
+  const { width: pageWidth } = usePageDimensions();
+  const isGrid = settings?.libraryOptions?.display === "grid";
+  const columns = isGrid
+    ? libraryGridColumns(pageWidth - insets.left - insets.right)
+    : 1;
+  const sidePadding = isGrid ? PAGE_PADDING - GRID_GAP / 2 : PAGE_PADDING;
+  const columnWidth =
+    (pageWidth - insets.left - insets.right - sidePadding * 2) / columns;
 
   if (isLoading)
     return (
@@ -81,17 +96,30 @@ export const Libraries: React.FC = () => {
 
   return (
     <FlashList
+      // The grid and the list share no cells, so neither recycles the other's.
+      key={isGrid ? "grid" : "list"}
+      numColumns={columns}
       extraData={settings}
       contentInsetAdjustmentBehavior='automatic'
       contentContainerStyle={{
         paddingTop: Platform.OS === "android" ? 17 : 0,
-        paddingHorizontal: settings?.libraryOptions?.display === "row" ? 0 : 17,
         paddingBottom: 150,
-        paddingLeft: insets.left + 17,
-        paddingRight: insets.right + 17,
+        paddingLeft: insets.left + sidePadding,
+        paddingRight: insets.right + sidePadding,
       }}
       data={libraries}
-      renderItem={({ item }) => <LibraryItemCard library={item} />}
+      renderItem={({ item }) =>
+        isGrid ? (
+          <View style={{ paddingHorizontal: GRID_GAP / 2 }}>
+            <LibraryItemCard
+              library={item}
+              gridWidth={columnWidth - GRID_GAP}
+            />
+          </View>
+        ) : (
+          <LibraryItemCard library={item} />
+        )
+      }
       keyExtractor={(item) => item.Id || ""}
       ItemSeparatorComponent={() =>
         settings?.libraryOptions?.display === "row" ? (

@@ -57,6 +57,15 @@ export default function IndexLayout() {
     });
   }, [settings.libraryOptions, updateSettings]);
 
+  const handleDisplayGrid = useCallback(() => {
+    updateSettings({
+      libraryOptions: {
+        ...settings.libraryOptions,
+        display: "grid",
+      },
+    });
+  }, [settings.libraryOptions, updateSettings]);
+
   const handleImageStylePoster = useCallback(() => {
     updateSettings({
       libraryOptions: {
@@ -113,6 +122,13 @@ export default function IndexLayout() {
             selected: settings.libraryOptions.display === "list",
             onPress: handleDisplayList,
           },
+          {
+            type: "radio" as const,
+            label: t("library.options.grid"),
+            value: "grid",
+            selected: settings.libraryOptions.display === "grid",
+            onPress: handleDisplayGrid,
+          },
         ],
       },
       {
@@ -142,7 +158,10 @@ export default function IndexLayout() {
             label: t("library.options.show_titles"),
             value: settings.libraryOptions.showTitles,
             onToggle: handleToggleTitles,
-            disabled: settings.libraryOptions.imageStyle === "poster",
+            // Only the grid can leave the name off a poster card.
+            disabled:
+              settings.libraryOptions.imageStyle === "poster" &&
+              settings.libraryOptions.display !== "grid",
           },
           {
             type: "toggle" as const,
@@ -158,6 +177,7 @@ export default function IndexLayout() {
       settings.libraryOptions,
       handleDisplayRow,
       handleDisplayList,
+      handleDisplayGrid,
       handleImageStylePoster,
       handleImageStyleCover,
       handleToggleTitles,
