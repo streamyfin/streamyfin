@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import { type TouchableOpacityProps, View } from "react-native";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useTabBarLibrarySheet } from "@/hooks/useTabBarLibrarySheet";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
@@ -21,6 +22,8 @@ import { TouchableItemRouter } from "../common/TouchableItemRouter";
 
 interface Props extends TouchableOpacityProps {
   library: BaseItemDto;
+  /** The card's width in the grid, in points. Left out, the card fills the page. */
+  gridWidth?: number;
 }
 
 /** The card's height (`h-20`) on a phone, in points. */
@@ -35,7 +38,14 @@ const COVER_MAX_RATIO = 5.5;
 /** The thumbnail beside the title: the card less its `p-2`, at 2:1. */
 const THUMBNAIL_BOX = { width: 128, height: 64 };
 
-export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
+/** The shape of the library pictures Jellyfin makes. */
+const GRID_ARTWORK_RATIO = 16 / 9;
+
+export const LibraryItemCard: React.FC<Props> = ({
+  library,
+  gridWidth,
+  ...props
+}) => {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const { settings } = useSettings();
@@ -49,16 +59,14 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
   const { t } = useTranslation();
   const showSheet = useTabBarLibrarySheet(library);
 
-  const url = useMemo(
-    () =>
-      getItemImageUrl(
-        api,
-        library,
-        "primary",
-        isCover ? { width: windowWidth, height: coverHeight } : THUMBNAIL_BOX,
-      ),
-    [api, library, isCover, windowWidth, coverHeight],
-  );
+  const url = useMemo(() => {
+    const box = gridWidth
+      ? { width: gridWidth, height: gridWidth / GRID_ARTWORK_RATIO }
+      : isCover
+        ? { width: windowWidth, height: coverHeight }
+        : THUMBNAIL_BOX;
+    return getItemImageUrl(api, library, "primary", box);
+  }, [api, library, gridWidth, isCover, windowWidth, coverHeight]);
 
   const itemType = useMemo(() => {
     let _itemType: BaseItemKind | undefined;
@@ -137,6 +145,73 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
           </Text>
           {settings?.libraryOptions?.showStats && (
             <Text className='font-bold text-xs text-neutral-500 text-start ml-auto'>
+              {itemsCount} {itemTypeName}
+            </Text>
+          )}
+        </View>
+      </TouchableItemRouter>
+    );
+  }
+
+  if (gridWidth) {
+    const showTitles = settings?.libraryOptions?.showTitles;
+    return (
+      <TouchableItemRouter item={library} onLongPress={showSheet} {...props}>
+        <View
+          className={
+            isCover ? undefined : "rounded-xl bg-surface px-2 pt-2 pb-2.5"
+          }
+        >
+          <View
+            style={{ aspectRatio: GRID_ARTWORK_RATIO }}
+            className={`w-full items-center justify-center overflow-hidden bg-surface-raised ${
+              isCover ? "rounded-xl" : "rounded-lg"
+            }`}
+          >
+            {url ? (
+              <Image
+                source={{ uri: url }}
+                style={{ width: "100%", height: "100%" }}
+                cachePolicy='memory-disk'
+                // With the titles off, nothing else names it to a screen reader.
+                accessibilityLabel={
+                  showTitles ? undefined : (library.Name ?? undefined)
+                }
+              />
+            ) : (
+              <>
+                <Ionicons
+                  name={libraryIcon(library)}
+                  size={30}
+                  color={Colors.foreground}
+                />
+                {/* Without artwork, the name is all that tells the card apart. */}
+                {!showTitles && (
+                  <Text
+                    numberOfLines={1}
+                    className='mt-1.5 px-2 font-bold text-foreground'
+                  >
+                    {library.Name}
+                  </Text>
+                )}
+              </>
+            )}
+          </View>
+          {showTitles && (
+            <Text
+              numberOfLines={1}
+              className='mt-2 px-0.5 font-semibold text-foreground'
+            >
+              {library.Name}
+            </Text>
+          )}
+          {settings?.libraryOptions?.showStats && (
+            <Text
+              numberOfLines={1}
+              className={`px-0.5 text-xs font-semibold text-foreground-muted ${
+                showTitles ? "mt-0.5" : "mt-1.5"
+              }`}
+            >
               {itemsCount} {itemTypeName}
             </Text>
           )}

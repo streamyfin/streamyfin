@@ -185,6 +185,26 @@ describe("switches in an open Android sheet", () => {
       showStats: true,
     });
   });
+
+  it("let the titles of the libraries be switched with posters only in the grid", async () => {
+    store.set(settingsAtom, {
+      ...defaultValues,
+      libraryOptions: {
+        ...defaultValues.libraryOptions,
+        display: "list",
+        imageStyle: "poster",
+      },
+    });
+    await renderWithSheet(<LibrariesLayout />);
+    await fireEvent.press(screen.getByText("open"));
+    const titles = () => switchRow("library.options.show_titles");
+    expect(titles()).toBeDisabled();
+
+    await fireEvent.press(screen.getByText("library.options.grid"));
+
+    expect(stored().libraryOptions?.display).toBe("grid");
+    expect(titles()).toBeEnabled();
+  });
 });
 
 // The row had no role and no state: a screen reader read its label alone, and

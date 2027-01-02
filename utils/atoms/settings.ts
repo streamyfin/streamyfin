@@ -118,7 +118,7 @@ export const ScreenOrientationEnum: Record<
 };
 
 export type LibraryOptions = {
-  display: "row" | "list";
+  display: "row" | "list" | "grid";
   cardStyle: "compact" | "detailed";
   imageStyle: "poster" | "cover";
   showTitles: boolean;

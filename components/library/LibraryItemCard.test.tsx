@@ -45,7 +45,10 @@ const LIBRARY: BaseItemDto = {
   ImageTags: { Primary: "tag" },
 };
 
-const renderCard = async (library: BaseItemDto = LIBRARY) => {
+const renderCard = async (
+  library: BaseItemDto = LIBRARY,
+  gridWidth?: number,
+) => {
   /** What the app's own query cache would have handed to Sentry. */
   const errors: Error[] = [];
   // No garbage collection timer nor retry: either keeps Jest from exiting.
@@ -59,7 +62,7 @@ const renderCard = async (library: BaseItemDto = LIBRARY) => {
   await render(
     <QueryClientProvider client={client}>
       <JotaiProvider store={store}>
-        <LibraryItemCard library={library} />
+        <LibraryItemCard library={library} gridWidth={gridWidth} />
       </JotaiProvider>
     </QueryClientProvider>,
   );
@@ -218,5 +221,61 @@ describe("LibraryItemCard", () => {
     } finally {
       Object.assign(options, before);
     }
+  });
+
+  // Both switches work in the grid, whichever the image style.
+  describe.each(["cover", "poster"])("in the grid, image style %s", (style) => {
+    const options = useSettings().settings.libraryOptions;
+    const before = { ...options };
+    afterEach(() => Object.assign(options, before));
+
+    test.each([
+      [true, true],
+      [true, false],
+      [false, true],
+      [false, false],
+    ])("titles %s, stats %s", async (showTitles, showStats) => {
+      Object.assign(options, {
+        display: "grid",
+        imageStyle: style,
+        showTitles,
+        showStats,
+      });
+      const api = makeApi();
+      api.mock
+        .onGet(/\/Items\?/)
+        .reply(200, { Items: [], TotalRecordCount: 12 });
+      const { store } = await renderCard(LIBRARY, 180);
+      await act(async () => store.set(apiAtom, api));
+
+      await waitFor(() => expect(api.mock.history.get).toHaveLength(1));
+      // The query hands its answer over on a timer.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(
+        screen.queryAllByText("12 library.item_types.movies"),
+      ).toHaveLength(showStats ? 1 : 0);
+      expect(screen.queryAllByText("Movies")).toHaveLength(showTitles ? 1 : 0);
+      // A picture alone still says its library to a screen reader.
+      expect(screen.queryAllByLabelText("Movies")).toHaveLength(
+        showTitles ? 0 : 1,
+      );
+    });
+
+    test.each([true, false])(
+      "names a library that has no image once, titles %s",
+      async (showTitles) => {
+        Object.assign(options, {
+          display: "grid",
+          imageStyle: style,
+          showTitles,
+        });
+        await renderCard({ ...LIBRARY, ImageTags: {} }, 180);
+
+        expect(screen.getAllByText("Movies")).toHaveLength(1);
+      },
+    );
   });
 });
