@@ -139,6 +139,10 @@ extension TransportEngine {
 	func setNowPlayingMetadata(_ metadata: [String: String]) { setNowPlayingMetadata(metadata, artworkHeaders: nil) }
 }
 
+extension RenderingEngine {
+	var displayLayerOpacity: Float { 1 }
+}
+
 enum PictureInPictureStart {
 	case idle, starting, expired
 
@@ -159,6 +163,8 @@ enum PictureInPictureStart {
 /// A remote target has none of it, and the chrome in remote mode never asks for it.
 protocol RenderingEngine: AnyObject {
 	var displayLayer: AVSampleBufferDisplayLayer { get }
+	/// The opacity a host's layout gives the display layer; below 1 while the engine keeps it aside.
+	var displayLayerOpacity: Float { get }
 	/// The picture on screen, nil until a film's first and during a seek. Never to be written to.
 	var latestFrame: CVPixelBuffer? { get }
 	/// Another film is about to load in place: the picture on screen is not of what the player says it plays.
