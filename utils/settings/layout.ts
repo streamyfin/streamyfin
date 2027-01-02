@@ -298,7 +298,10 @@ export const SETTINGS_LAYOUT: {
                 "defaultPlaybackSpeed",
               ],
             },
-            { id: "display", rows: ["defaultVideoOrientation"] },
+            {
+              id: "display",
+              rows: ["defaultVideoOrientation", "audioOnlyWhenScreenOff"],
+            },
             {
               id: "syncplay",
               titleKey: "syncplay.title",

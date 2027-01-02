@@ -11,6 +11,8 @@ import android.util.Log
 import android.view.Surface
 import android.view.SurfaceView
 import android.view.View
+import androidx.annotation.RequiresApi
+import androidx.annotation.VisibleForTesting
 import expo.modules.mpvplayer.nativeplayer.MpvOwnership
 import expo.modules.mpvplayer.nativeplayer.engine.PlayerEngine
 import expo.modules.mpvplayer.nativeplayer.engine.TransportEngine
@@ -86,6 +88,12 @@ class MPVLayerRenderer(
         private val readExecutor = Executors.newSingleThreadExecutor { task ->
             Thread(task, "mpv-view-reads").apply { isDaemon = true }
         }
+
+        // How long the surface must stay gone before video decoding stops. A
+        // PiP transition destroys and recreates the surface within a second,
+        // and each track switch costs a seek: only a real lock or background
+        // gets there.
+        const val AUDIO_ONLY_DELAY_MS = 3_000L
 
         // One writer for the CA file, off the main thread; see start().
         private val caFileExecutor = Executors.newSingleThreadExecutor { task ->
@@ -281,6 +289,7 @@ class MPVLayerRenderer(
         if (isRunning || pendingOwnershipToken != null) return
         startupPause.started()
         controls = MpvControlQueue()
+        videoTrack = videoTrackOn(controls)
         streamAccess = MpvStreamAccessSlot()
         val mpvOwner = when (owner) {
             PlayerEngine.Owner.EMBEDDED_VIEW -> MpvOwnership.Owner.EMBEDDED_VIEW
@@ -492,6 +501,8 @@ class MPVLayerRenderer(
 
     override fun stop() {
         invalidateSeekReports()
+        mainHandler.removeCallbacks(enterAudioOnlyRunnable)
+        videoTrack.endForNextFile(null)
         startFallback.cancel()
         startupPause.clear()
         // Not one control more after this; the teardown below goes last.
@@ -604,6 +615,68 @@ class MPVLayerRenderer(
                 Log.i(TAG, "[PiP] attachSurface — attached, activeVo=${it.getPropertyString("vo")}")
             }
         }
+        restoreVideoTrack()
+    }
+
+    // Audio only while hidden: with the surface gone the video is decoded only
+    // to be thrown away, so past AUDIO_ONLY_DELAY_MS the track is switched off
+    // (vid=no) and restored when a surface comes back. Off by load() unless the
+    // source asks for it.
+    private var audioOnlyWhenHidden = false
+    // Replaced with every mpv instance, like the queue its switches go through:
+    // what stop() drops there must not be left suspended for the next one.
+    @Volatile private var videoTrack = videoTrackOn(controls)
+
+    private fun videoTrackOn(controls: MpvControlQueue) = VideoTrackSuspension(
+        { task -> controls.post(task::run) },
+        log = { Log.i(TAG, "[Background] $it") },
+        warn = { Log.w(TAG, "[Background] $it") },
+    )
+    private val enterAudioOnlyRunnable = Runnable { enterAudioOnly() }
+
+    private fun MPVLib.trackProperties() = object : TrackProperties {
+        override fun get(name: String): String? = getPropertyString(name)
+        override fun set(name: String, value: String) = setPropertyString(name, value)
+    }
+
+    private fun enterAudioOnly() {
+        if (!audioOnlyWhenHidden || !isRunning || surface != null) return
+        val m = mpv ?: return
+        // A file still opening schedules its own switch once loaded (FILE_LOADED).
+        videoTrack.suspend(m.trackProperties()) { tracksSelected }
+    }
+
+    /** Switches to audio only after AUDIO_ONLY_DELAY_MS if still hidden then. */
+    private fun scheduleAudioOnly() {
+        // Audio only rides the offscreen sink, which needs Android 10; below
+        // it the settings row is hidden, so the default must not apply.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        if (!audioOnlyWhenHidden || surface != null) return
+        mainHandler.removeCallbacks(enterAudioOnlyRunnable)
+        mainHandler.postDelayed(enterAudioOnlyRunnable, AUDIO_ONLY_DELAY_MS)
+    }
+
+    /** True while a switch to audio only is waiting to run. */
+    @VisibleForTesting
+    @RequiresApi(Build.VERSION_CODES.Q)
+    internal fun isAudioOnlyScheduled(): Boolean = mainHandler.hasCallbacks(enterAudioOnlyRunnable)
+
+    /**
+     * The audio only option for the file already playing: load() reads it
+     * from the config, but a source that keeps its URL is not loaded again.
+     * Turned off, it cancels a switch still waiting and brings back a track
+     * already off; turned on, it applies from the next time the surface goes.
+     */
+    fun setAudioOnlyWhenHidden(enabled: Boolean) {
+        if (audioOnlyWhenHidden == enabled) return
+        audioOnlyWhenHidden = enabled
+        if (!enabled) restoreVideoTrack()
+    }
+
+    private fun restoreVideoTrack() {
+        mainHandler.removeCallbacks(enterAudioOnlyRunnable)
+        val m = mpv ?: return
+        videoTrack.restore(m.trackProperties())
     }
 
     // Stands in for the surface while there is none; see OffscreenSurfaceSink.
@@ -643,6 +716,7 @@ class MPVLayerRenderer(
                 surfaceCall("attachSurface(offscreen)") { it.attachSurface(sink.surface) }
                 updateSurfaceSize(OffscreenSurfaceSink.WIDTH, OffscreenSurfaceSink.HEIGHT)
                 Log.i(TAG, "[PiP] detachSurface — rendering into the offscreen sink")
+                scheduleAudioOnly()
                 return
             }
             surfaceCall("detachSurface") {
@@ -752,6 +826,7 @@ class MPVLayerRenderer(
                 startPosition = cachedPosition,
                 loop = currentLoop,
                 externalSubtitles = activeExternalSubtitles,
+                audioOnlyWhenHidden = audioOnlyWhenHidden,
                 isLive = currentIsLive,
             ),
             // A track picked just now, or the file itself, may still wait for mpv.
@@ -776,7 +851,9 @@ class MPVLayerRenderer(
     override fun isVideoOutputBroken(): Boolean =
         // No answer counts as broken. Reloading a file that was fine costs a
         // short pause; taking a slow TV for healthy leaves sound without a picture.
-        isRunning && ask(true, ::readVideoOutputBroken)
+        // A track switched off on purpose is not, and needs no answer: it is
+        // on its way back, behind whatever keeps mpv busy.
+        isRunning && !videoTrack.isSuspended && ask(true, ::readVideoOutputBroken)
 
     private fun readVideoOutputBroken(player: MPVLib): Boolean {
         return try {
@@ -792,10 +869,15 @@ class MPVLayerRenderer(
                 Log.i(TAG, "[Recover] isVideoOutputBroken — no video track (audio-only), healthy")
                 return false
             }
-            val vid = player.getPropertyString("vid")
-            val voConfigured = player.getPropertyBoolean("vo-configured") ?: false
-            val broken = vid == "no" || !voConfigured
-            Log.i(TAG, "[Recover] isVideoOutputBroken — vid=$vid, vo-configured=$voConfigured, broken=$broken")
+            // A track switched off on purpose while hidden is coming back,
+            // and one being switched while this reads is not broken either.
+            val broken = videoTrack.isOutputBroken {
+                val vid = player.getPropertyString("vid")
+                val voConfigured = player.getPropertyBoolean("vo-configured") ?: false
+                Log.i(TAG, "[Recover] isVideoOutputBroken — vid=$vid, vo-configured=$voConfigured")
+                vid == "no" || !voConfigured
+            }
+            Log.i(TAG, "[Recover] isVideoOutputBroken — broken=$broken, suspended=${videoTrack.isSuspended}")
             broken
         } catch (e: Exception) {
             // Property read failed — assume healthy rather than forcing a
@@ -819,6 +901,11 @@ class MPVLayerRenderer(
         currentHeaders = config.headers
         activeExternalSubtitles = config.externalSubtitles ?: emptyList()
         this.currentLoop = config.loop
+        audioOnlyWhenHidden = config.audioOnlyWhenHidden
+        // A switch still waiting was for the file being replaced. Left queued,
+        // it would take this one's video away even with the setting now off;
+        // this file schedules its own once loaded (FILE_LOADED).
+        mainHandler.removeCallbacks(enterAudioOnlyRunnable)
         this.currentIsLive = config.isLive
         _videoWidth = 0
         _videoHeight = 0
@@ -839,8 +926,11 @@ class MPVLayerRenderer(
 
         // Dropped if a newer load comes before mpv gets to it.
         val target = mpv
+        // With the mpv it belongs to: once a hung one lets open() go on, the
+        // field can already hold the next player's.
+        val track = videoTrack
         if (target != null) {
-            val openIt = { open(target, complete(target, config), generation) }
+            val openIt = { open(target, track, complete(target, config), generation) }
             if (reopen) controls.reopenFile(openIt) else controls.replaceFile(openIt)
         } else {
             loadGenerations.open(generation)
@@ -855,7 +945,7 @@ class MPVLayerRenderer(
     }
 
     /** The mpv side of [load], on the control queue. */
-    private fun open(player: MPVLib, config: VideoLoadConfig, generation: Long) {
+    private fun open(player: MPVLib, track: VideoTrackSuspension, config: VideoLoadConfig, generation: Long) {
         // Read before the check, so that it is this player's.
         val streamAccess = this.streamAccess
         // Held up by a hung mpv until after stop(): what follows is the next film's by now.
@@ -911,6 +1001,9 @@ class MPVLayerRenderer(
             deselectSubtitles(player)
         }
 
+        // A switch made for the previous file would leave its track selection
+        // to this one.
+        track.endForNextFile(player.trackProperties())
         // Load the file
         player.command(arrayOf("loadfile", access.address(config.url), "replace"))
         replaced?.let(streamAccess::drop)
@@ -951,6 +1044,7 @@ class MPVLayerRenderer(
                     url = url,
                     headers = currentHeaders,
                     loop = currentLoop,
+                    audioOnlyWhenHidden = audioOnlyWhenHidden,
                     isLive = currentIsLive,
                 ),
             )
@@ -1714,6 +1808,10 @@ class MPVLayerRenderer(
                     // after it — for embedded-only files this is the only
                     // post-FILE_LOADED fire.
                     mainHandler.post { if (isStillWanted()) delegate?.onTracksReady() }
+                    // A file loaded while hidden (the next episode with the screen
+                    // off) has its video back on: the file change reset the track
+                    // selection. Its own suspension waits for its tracks, here.
+                    mainHandler.post { if (isStillWanted()) scheduleAudioOnly() }
                     if (!isReadyToSeek) {
                         isReadyToSeek = true
                         mainHandler.post { if (isStillWanted()) delegate?.onReadyToSeek() }

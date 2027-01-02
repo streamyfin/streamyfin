@@ -4154,6 +4154,19 @@ describe("direct player stop report", () => {
     });
   });
 
+  // The setting's row shows on phones only, so on TV its default (on) would
+  // suspend the video whenever the surface goes, with no way to turn it off.
+  test("never asks for audio only on TV, where the setting has no row", async () => {
+    stubReactNative({ OS: "android", isTV: true });
+    try {
+      await openPlayer();
+    } finally {
+      stubReactNative();
+    }
+
+    expect(mockPlayerProps?.source?.audioOnlyWhenHidden).toBe(false);
+  });
+
   // The stream's address holds the key, so the token stays out of the headers.
   // Authorization itself has to be there: Cloudflare caches an .mp4 piece, its
   // 404 included, unless the request carries one.

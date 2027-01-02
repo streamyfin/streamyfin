@@ -233,6 +233,23 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     scope: "device",
     lockable: true,
   },
+  audioOnlyWhenScreenOff: {
+    kind: "boolean",
+    default: true,
+    control: SWITCH,
+    titleKey: "home.settings.other.audio_only_when_screen_off",
+    descriptionKey: "home.settings.other.audio_only_when_screen_off_hint",
+    platforms: {
+      ios: "Only the Android player switches the video off",
+      android: true,
+      tvos: "Only the Android player switches the video off",
+      androidtv: "Never asked of a TV player, which keeps its video on",
+    },
+    // The offscreen surface that keeps mpv playing needs Android 10.
+    visibleWhen: { kind: "androidApi", atLeast: 29 },
+    scope: "device",
+    lockable: true,
+  },
   syncPlayIgnoreWait: {
     kind: "boolean",
     default: false,
