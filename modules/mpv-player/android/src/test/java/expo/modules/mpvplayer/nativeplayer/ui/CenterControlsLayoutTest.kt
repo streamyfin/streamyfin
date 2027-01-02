@@ -90,21 +90,21 @@ class CenterControlsLayoutTest {
     @Config(qualifiers = "w360dp-h740dp-port-xxhdpi")
     fun aSmallPhoneUprightHoldsFiveButtons() {
         show(episodes = 3, current = 1)
-        assertEveryButtonIsWholeAndApart("Previous Episode", "Seek Backward", "Play", "Seek Forward", "Next Episode")
+        assertEveryButtonIsWholeAndApart("Previous Episode", "Skip Back", "Play", "Skip Forward", "Next Episode")
     }
 
     @Test
     @Config(qualifiers = "w360dp-h740dp-port-xxhdpi")
     fun aSmallPhoneUprightHoldsTheFirstEpisodesButtons() {
         show(episodes = 3)
-        assertEveryButtonIsWholeAndApart("Seek Backward", "Play", "Seek Forward", "Next Episode")
+        assertEveryButtonIsWholeAndApart("Skip Back", "Play", "Skip Forward", "Next Episode")
     }
 
     @Test
     @Config(qualifiers = "w411dp-h891dp-port-420dpi")
     fun aLargePhoneUprightHoldsFiveButtons() {
         show(episodes = 3, current = 1)
-        assertEveryButtonIsWholeAndApart("Previous Episode", "Seek Backward", "Play", "Seek Forward", "Next Episode")
+        assertEveryButtonIsWholeAndApart("Previous Episode", "Skip Back", "Play", "Skip Forward", "Next Episode")
     }
 
     private fun assertUsualRow(sizes: List<Int>, vararg labels: String) {
@@ -117,13 +117,13 @@ class CenterControlsLayoutTest {
     @Config(qualifiers = "w740dp-h360dp-land-xxhdpi")
     fun aPhoneOnItsSideKeepsItsSizes() {
         show(episodes = 3, current = 1)
-        assertUsualRow(listOf(44, 52, 68, 52, 44), "Previous Episode", "Seek Backward", "Play", "Seek Forward", "Next Episode")
+        assertUsualRow(listOf(44, 52, 68, 52, 44), "Previous Episode", "Skip Back", "Play", "Skip Forward", "Next Episode")
     }
 
     @Test
     @Config(qualifiers = "w360dp-h740dp-port-xxhdpi")
     fun aFilmUprightKeepsItsSizes() {
         show(episodes = 0)
-        assertUsualRow(listOf(52, 68, 52), "Seek Backward", "Play", "Seek Forward")
+        assertUsualRow(listOf(52, 68, 52), "Skip Back", "Play", "Skip Forward")
     }
 }

@@ -9,10 +9,10 @@ import type { RemoteTechnicalLine } from "@/modules/mpv-player/src/RemotePlayerP
 import {
   formatBitrate,
   formatCodec,
-  formatTranscodeReason,
   getPlayMethodLabel,
   type PlayMethod,
 } from "@/utils/jellyfin/media/technicalInfoFormat";
+import { transcodeReasonLabel } from "@/utils/jellyfin/transcodeReasonLabel";
 
 const audioPlayed = (
   source: MediaSourceInfo | null,
@@ -45,7 +45,7 @@ export const remoteTechnicalInfo = (
   const lines: RemoteTechnicalLine[] = [
     {
       label: t("player.technical_info.play_method"),
-      value: getPlayMethodLabel(method),
+      value: getPlayMethodLabel(method, t),
     },
   ];
   const transcode = session?.TranscodingInfo;
@@ -82,7 +82,7 @@ export const remoteTechnicalInfo = (
   );
   add(
     "player.technical_info.transcode_reasons",
-    reasons.map(formatTranscodeReason).join(", "),
+    reasons.map((reason) => transcodeReasonLabel(t, reason)).join(", "),
   );
   return lines;
 };

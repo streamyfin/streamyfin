@@ -94,7 +94,7 @@ describe("the start tab", () => {
 
   test("tells of an error when only the playlists failed and nothing else is there", async () => {
     await show({ playlists: [503, []] });
-    await screen.findByText(/Failed to load music/);
+    await screen.findByText("music.failed_to_load");
   });
 
   // The playlists are asked for without the library, and hid that it failed.

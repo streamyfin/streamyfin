@@ -8,6 +8,7 @@ import type {
   DevicePushToken,
   ExpoPushToken,
 } from "expo-notifications/build/Tokens.types";
+import { t } from "i18next";
 import { useAtomValue } from "jotai";
 import { useEffect, useRef, useState } from "react";
 import { Platform } from "react-native";
@@ -213,7 +214,7 @@ export const useNotificationRegistration = (): string | null | undefined => {
         await notifications.setNotificationChannelAsync(
           DOWNLOAD_NOTIFICATION_CHANNEL,
           {
-            name: "Downloads",
+            name: t("home.downloads.downloads_title"),
             importance: notifications.AndroidImportance.DEFAULT,
             vibrationPattern: [0, 250, 250, 250],
             lightColor: "#FF231F7C",

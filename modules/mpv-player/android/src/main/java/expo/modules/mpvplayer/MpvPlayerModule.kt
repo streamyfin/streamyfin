@@ -7,6 +7,7 @@ import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.mpvplayer.nativeplayer.engine.VideoLoadConfig
+import expo.modules.mpvplayer.playback.PlaybackLabels
 
 class MpvPlayerModule : Module() {
     override fun definition() = ModuleDefinition {
@@ -32,6 +33,10 @@ class MpvPlayerModule : Module() {
         // otherwise every transcoded frame would be decoded on the CPU.
         Function("supportsAv1HardwareDecode") {
             hasHardwareAv1Decoder()
+        }
+
+        Function("setPlaybackLabels") { labels: Map<String, String> ->
+            PlaybackLabels.set(labels)
         }
 
         // Enables the module to be used as a native view.

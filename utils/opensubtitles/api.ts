@@ -5,6 +5,8 @@
  * This is a fallback for when the Jellyfin server doesn't have a subtitle provider configured.
  */
 
+import type { TFunction } from "i18next";
+
 const OPENSUBTITLES_API_URL = "https://api.opensubtitles.com/api/v1";
 
 export interface OpenSubtitlesSearchParams {
@@ -250,40 +252,49 @@ export function toIso6392B(code: string): string {
   return ISO_639_MAPPING[code.toLowerCase()] || code;
 }
 
-/**
- * Common subtitle languages for display
- */
-export const COMMON_SUBTITLE_LANGUAGES = [
-  { code: "eng", name: "English" },
-  { code: "spa", name: "Spanish" },
-  { code: "fre", name: "French" },
-  { code: "ger", name: "German" },
-  { code: "ita", name: "Italian" },
-  { code: "por", name: "Portuguese" },
-  { code: "rus", name: "Russian" },
-  { code: "jpn", name: "Japanese" },
-  { code: "kor", name: "Korean" },
-  { code: "chi", name: "Chinese" },
-  { code: "ara", name: "Arabic" },
-  { code: "pol", name: "Polish" },
-  { code: "dut", name: "Dutch" },
-  { code: "swe", name: "Swedish" },
-  { code: "nor", name: "Norwegian" },
-  { code: "dan", name: "Danish" },
-  { code: "fin", name: "Finnish" },
-  { code: "tur", name: "Turkish" },
-  { code: "cze", name: "Czech" },
-  { code: "gre", name: "Greek" },
-  { code: "heb", name: "Hebrew" },
-  { code: "hun", name: "Hungarian" },
-  { code: "rom", name: "Romanian" },
-  { code: "tha", name: "Thai" },
-  { code: "vie", name: "Vietnamese" },
-  { code: "ind", name: "Indonesian" },
-  { code: "may", name: "Malay" },
-  { code: "bul", name: "Bulgarian" },
-  { code: "hrv", name: "Croatian" },
-  { code: "slo", name: "Slovak" },
-  { code: "slv", name: "Slovenian" },
-  { code: "ukr", name: "Ukrainian" },
+/** The languages the subtitle search offers, by ISO 639-2/B code. */
+const COMMON_SUBTITLE_LANGUAGES = [
+  "eng",
+  "spa",
+  "fre",
+  "ger",
+  "ita",
+  "por",
+  "rus",
+  "jpn",
+  "kor",
+  "chi",
+  "ara",
+  "pol",
+  "dut",
+  "swe",
+  "nor",
+  "dan",
+  "fin",
+  "tur",
+  "cze",
+  "gre",
+  "heb",
+  "hun",
+  "rom",
+  "tha",
+  "vie",
+  "ind",
+  "may",
+  "bul",
+  "hrv",
+  "slo",
+  "slv",
+  "ukr",
 ];
+
+/**
+ * Those languages with their names in the app's own. The names are in the catalogues because
+ * nothing on the device has them: Hermes has no `Intl.DisplayNames`, and the server gives its
+ * languages in English.
+ */
+export const commonSubtitleLanguages = (t: TFunction) =>
+  COMMON_SUBTITLE_LANGUAGES.map((code) => ({
+    code,
+    name: t(`languages.${code}`),
+  }));

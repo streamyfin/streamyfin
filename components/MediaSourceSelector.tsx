@@ -22,10 +22,17 @@ export const MediaSourceSelector: React.FC<Props> = ({
   const { t } = useTranslation();
 
   // As the options beside Play name them: two versions can hold the same video.
-  const getDisplayName = useCallback((source: MediaSourceInfo) => {
-    const video = source.MediaStreams?.find((x) => x.Type === "Video");
-    return source.Name || video?.DisplayTitle || `Source ${source.Id}`;
-  }, []);
+  const getDisplayName = useCallback(
+    (source: MediaSourceInfo) => {
+      const video = source.MediaStreams?.find((x) => x.Type === "Video");
+      return (
+        source.Name ||
+        video?.DisplayTitle ||
+        t("item_card.source_name", { name: source.Id })
+      );
+    },
+    [t],
+  );
 
   const selectedName = useMemo(() => {
     if (!selected) return "";

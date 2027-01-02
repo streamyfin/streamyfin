@@ -171,7 +171,7 @@ fun TvControlsRow(
             TvIconButton(
                 control = TvControl.PREV_EPISODE,
                 icon = Icons.Filled.SkipPrevious,
-                contentDescription = if (viewModel.syncPlayActive) viewModel.syncStr("previous", "Previous") else "Previous Episode",
+                contentDescription = if (viewModel.syncPlayActive) viewModel.syncStr("previous", "Previous") else viewModel.strings.get("previousEpisode", "Previous Episode"),
                 focusRequester = focusRequesters.getValue(TvControl.PREV_EPISODE),
                 onFocused = onControlFocused,
                 onClick = { viewModel.playPreviousEpisode() }
@@ -189,7 +189,7 @@ fun TvControlsRow(
                     forward = false,
                     seconds = viewModel.uiOptions.seekBackwardSec,
                     tint = LocalContentColor.current,
-                    contentDescription = "Skip Back",
+                    contentDescription = viewModel.strings.get("skipBack", "Skip Back"),
                     modifier = Modifier.size(TvMetrics.ICON_SIZE)
                 )
             }
@@ -199,7 +199,7 @@ fun TvControlsRow(
             TvIconButton(
                 control = TvControl.PREV_CHAPTER,
                 icon = Icons.Filled.FastRewind,
-                contentDescription = "Previous Chapter",
+                contentDescription = viewModel.strings.get("previousChapter", "Previous Chapter"),
                 focusRequester = focusRequesters.getValue(TvControl.PREV_CHAPTER),
                 onFocused = onControlFocused,
                 onClick = { viewModel.goToPreviousChapter() }
@@ -209,7 +209,7 @@ fun TvControlsRow(
         TvIconButton(
             control = TvControl.PLAY_PAUSE,
             icon = if (viewModel.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-            contentDescription = if (viewModel.isPlaying) viewModel.syncStr("pause", "Pause") else viewModel.syncStr("play", "Play"),
+            contentDescription = viewModel.playPauseLabel,
             focusRequester = focusRequesters.getValue(TvControl.PLAY_PAUSE),
             onFocused = onControlFocused,
             onClick = { viewModel.togglePlayPause() }
@@ -219,7 +219,7 @@ fun TvControlsRow(
             TvIconButton(
                 control = TvControl.NEXT_CHAPTER,
                 icon = Icons.Filled.FastForward,
-                contentDescription = "Next Chapter",
+                contentDescription = viewModel.strings.get("nextChapter", "Next Chapter"),
                 focusRequester = focusRequesters.getValue(TvControl.NEXT_CHAPTER),
                 onFocused = onControlFocused,
                 onClick = { viewModel.goToNextChapter() }
@@ -237,7 +237,7 @@ fun TvControlsRow(
                     forward = true,
                     seconds = viewModel.uiOptions.seekForwardSec,
                     tint = LocalContentColor.current,
-                    contentDescription = "Skip Forward",
+                    contentDescription = viewModel.strings.get("skipForward", "Skip Forward"),
                     modifier = Modifier.size(TvMetrics.ICON_SIZE)
                 )
             }
@@ -247,7 +247,7 @@ fun TvControlsRow(
             TvIconButton(
                 control = TvControl.NEXT_EPISODE,
                 icon = Icons.Filled.SkipNext,
-                contentDescription = if (viewModel.syncPlayActive) viewModel.syncStr("next", "Next") else "Next Episode",
+                contentDescription = if (viewModel.syncPlayActive) viewModel.syncStr("next", "Next") else viewModel.strings.get("nextEpisode", "Next Episode"),
                 focusRequester = focusRequesters.getValue(TvControl.NEXT_EPISODE),
                 onFocused = onControlFocused,
                 onClick = { viewModel.playNextEpisode() }
@@ -263,7 +263,7 @@ fun TvControlsRow(
         TvIconButton(
             control = TvControl.MUTE,
             icon = if (viewModel.isMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
-            contentDescription = if (viewModel.isMuted) "Unmute" else "Mute",
+            contentDescription = if (viewModel.isMuted) viewModel.strings.get("unmute", "Unmute") else viewModel.strings.get("mute", "Mute"),
             focusRequester = focusRequesters.getValue(TvControl.MUTE),
             onFocused = onControlFocused,
             onClick = { viewModel.toggleMute() }
@@ -318,7 +318,7 @@ fun TvControlsRow(
             TvIconButton(
                 control = TvControl.EPISODES,
                 icon = Icons.Filled.VideoLibrary,
-                contentDescription = "Episodes",
+                contentDescription = viewModel.strings.get("episodes", "Episodes"),
                 focusRequester = focusRequesters.getValue(TvControl.EPISODES),
                 onFocused = onControlFocused,
                 onClick = { viewModel.showEpisodeList = true }
@@ -329,7 +329,7 @@ fun TvControlsRow(
             TvIconButton(
                 control = TvControl.CHAPTERS,
                 icon = Icons.Filled.Bookmark,
-                contentDescription = "Chapters",
+                contentDescription = viewModel.strings.get("chapters", "Chapters"),
                 focusRequester = focusRequesters.getValue(TvControl.CHAPTERS),
                 onFocused = onControlFocused,
                 onClick = { viewModel.openTvMenu(TvMenuScreen.CHAPTERS) }
@@ -340,7 +340,7 @@ fun TvControlsRow(
             TvIconButton(
                 control = TvControl.QUALITY,
                 icon = Icons.Filled.Speed,
-                contentDescription = "Quality",
+                contentDescription = viewModel.strings.get("quality", "Quality"),
                 focusRequester = focusRequesters.getValue(TvControl.QUALITY),
                 onFocused = onControlFocused,
                 onClick = { viewModel.openTvMenu(TvMenuScreen.QUALITY) }
@@ -351,7 +351,7 @@ fun TvControlsRow(
             TvIconButton(
                 control = TvControl.AUDIO,
                 icon = Icons.Filled.VolumeUp,
-                contentDescription = "Audio",
+                contentDescription = viewModel.strings.get("audio", "Audio"),
                 focusRequester = focusRequesters.getValue(TvControl.AUDIO),
                 onFocused = onControlFocused,
                 onClick = { viewModel.openTvMenu(TvMenuScreen.AUDIO_ROOT) }
@@ -362,7 +362,7 @@ fun TvControlsRow(
             TvIconButton(
                 control = TvControl.SUBTITLES,
                 icon = Icons.Filled.ClosedCaption,
-                contentDescription = "Subtitles",
+                contentDescription = viewModel.strings.get("subtitles", "Subtitles"),
                 focusRequester = focusRequesters.getValue(TvControl.SUBTITLES),
                 onFocused = onControlFocused,
                 onClick = { viewModel.openTvMenu(TvMenuScreen.SUBTITLES_ROOT) }
@@ -372,7 +372,7 @@ fun TvControlsRow(
         if (viewModel.canChangeSpeed) TvIconButton(
             control = TvControl.SPEED,
             icon = Icons.Filled.Timer,
-            contentDescription = "Speed",
+            contentDescription = viewModel.strings.get("speed", "Speed"),
             focusRequester = focusRequesters.getValue(TvControl.SPEED),
             onFocused = onControlFocused,
             onClick = { viewModel.openTvMenu(TvMenuScreen.SPEED) }
@@ -381,7 +381,7 @@ fun TvControlsRow(
         TvIconButton(
             control = TvControl.MORE,
             icon = Icons.Filled.MoreHoriz,
-            contentDescription = "More",
+            contentDescription = viewModel.strings.get("more", "More"),
             focusRequester = focusRequesters.getValue(TvControl.MORE),
             onFocused = onControlFocused,
             onClick = { viewModel.openTvMenu(TvMenuScreen.MORE) }

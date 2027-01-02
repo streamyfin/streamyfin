@@ -4,6 +4,7 @@ import {
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { renderHook } from "@testing-library/react-native";
 import { createStore } from "jotai";
+import { englishText } from "@/test-utils/englishCatalogue";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { storage } from "@/utils/mmkv";
 import {
@@ -11,6 +12,8 @@ import {
   getFilterByPreference,
   officialRatingPreferenceAtom,
   SortByOption,
+  sortOptions,
+  sortOrderOptions,
   useFilterOptions,
 } from "./filters";
 
@@ -46,6 +49,26 @@ const readSavedPreferences = () => {
 
 beforeEach(() => {
   clearMmkv();
+});
+
+// These lists are built once, before the language is known and for every language the user picks
+// later: they hold keys, never a text.
+describe("the names of the options", () => {
+  const untranslated = (options: { labelKey: string }[]) =>
+    options.filter(({ labelKey }) => !englishText(labelKey));
+
+  test("are translated for every sort", () => {
+    expect(untranslated(sortOptions)).toEqual([]);
+    expect(untranslated(sortOrderOptions)).toEqual([]);
+  });
+
+  test("are translated for every filter", async () => {
+    mockSettings.useKefinTweaks = true;
+    const { result } = await renderHook(() => useFilterOptions());
+
+    expect(result.current).toHaveLength(6);
+    expect(untranslated(result.current)).toEqual([]);
+  });
 });
 
 describe("the filter by options", () => {

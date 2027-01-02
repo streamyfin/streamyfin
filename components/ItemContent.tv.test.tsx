@@ -11,6 +11,7 @@ import {
 } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { ItemContentTV } from "@/components/ItemContent.tv";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
@@ -297,6 +298,31 @@ test("Play carries a fixed id on the element that takes the focus", async () => 
     await fireEvent.press(play);
   });
   expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+});
+
+// A language may put the time last: the whole sentence is the translator's, the time only a variable in it.
+test("the time left is one sentence, in the order of the language", async () => {
+  const translation = jest.spyOn(
+    jest.requireActual("react-i18next"),
+    "useTranslation",
+  );
+  translation.mockReturnValue({
+    t: (key: string, values?: { time: string }) =>
+      key === "home.sessions.time_left" ? `Reste ${values?.time}` : key,
+  } as never);
+  const started: BaseItemDto = {
+    ...movie,
+    RunTimeTicks: 90 * 60 * JELLYFIN_TICKS_PER_SECOND,
+    UserData: {
+      Key: "x",
+      PlaybackPositionTicks: 25 * 60 * JELLYFIN_TICKS_PER_SECOND,
+    },
+  };
+  const { Wrapper } = createPerfWrapper();
+  await render(<ItemContentTV item={started} />, { wrapper: Wrapper });
+
+  expect(await screen.findByText("Reste 1h 5m")).toBeTruthy();
+  translation.mockRestore();
 });
 
 // Each version numbers its streams on its own, and flags a forced track as the

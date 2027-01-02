@@ -1123,7 +1123,8 @@ export default function SearchPage() {
                       {item.Name}
                     </Text>
                     <Text className='opacity-50 text-xs'>
-                      {item.ChildCount} tracks
+                      {typeof item.ChildCount === "number" &&
+                        t("music.track_count", { count: item.ChildCount })}
                     </Text>
                   </TouchableItemRouter>
                 );

@@ -93,6 +93,7 @@ import {
   matchAllPreferenceAtom,
   officialRatingFilterAtom,
   officialRatingPreferenceAtom,
+  optionLabel,
   SortByOption,
   SortOrderOption,
   sortByAtom,
@@ -985,9 +986,7 @@ const LibraryPage = () => {
                 set={setFilter}
                 values={filterBy}
                 title={t("library.filters.filter_by")}
-                renderItemLabel={(item) =>
-                  generalFilters.find((i) => i.key === item)?.value || ""
-                }
+                renderItemLabel={(item) => optionLabel(generalFilters, item, t)}
               />
             ),
           },

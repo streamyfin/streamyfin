@@ -1564,6 +1564,29 @@ describe("deleteFileByType", () => {
     );
   });
 
+  // The toast wrote the server's own word for the other types, "1 MusicVideo deleted".
+  it.each([
+    ["Movie", "common.movies"],
+    ["Episode", "common.episodes"],
+    ["MusicVideo", "library.item_types.items"],
+  ] as const)("says in words what it deleted for %s", async (Type, label) => {
+    const t = (key: string, options?: { type?: string }) =>
+      options?.type ? `${key} ${options.type}` : key;
+    jest
+      .spyOn(jest.requireActual("react-i18next"), "useTranslation")
+      .mockReturnValue({ t });
+    const video = film("first");
+    fakeFiles.add(video.videoFilePath);
+    addDownloadedItem({ ...video, item: { ...video.item, Type } });
+    const { operations } = await renderOperations();
+
+    await operations.deleteFileByType(Type);
+
+    expect(toast.success).toHaveBeenCalledWith(
+      `home.downloads.toasts.files_deleted_by_type ${label}`,
+    );
+  });
+
   describe("with a title in two versions", () => {
     const version = (source: string, fileName: string): DownloadedItem => ({
       ...film("first"),

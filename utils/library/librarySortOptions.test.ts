@@ -1,4 +1,5 @@
 import { CollectionType } from "@jellyfin/sdk/lib/generated-client/models";
+import { englishText } from "@/test-utils/englishCatalogue";
 import { SortByOption, sortOptions } from "@/utils/atoms/filters";
 import { sortOptionsFor } from "./librarySortOptions";
 
@@ -6,7 +7,7 @@ type LibraryType = Parameters<typeof sortOptionsFor>[0];
 
 const keysOf = (type: LibraryType) => sortOptionsFor(type).map((o) => o.key);
 const labelOf = (type: LibraryType, key: SortByOption) =>
-  sortOptionsFor(type).find((o) => o.key === key)?.value;
+  englishText(sortOptionsFor(type).find((o) => o.key === key)?.labelKey ?? "");
 
 const EVERY_TYPE: LibraryType[] = [...Object.values(CollectionType), undefined];
 
@@ -17,9 +18,8 @@ test.each(EVERY_TYPE)("a %s library has a full, stable list", (type) => {
   // The collections screen opens on it, and a list without it shows Name.
   expect(keysOf(type)).toContain(SortByOption.PremiereDate);
   expect(new Set(keysOf(type)).size).toBe(options.length);
-  for (const { value } of options) {
-    // An option without a label shows its key, "DateLastContentAdded".
-    expect(value).not.toMatch(/[a-z][A-Z]/);
+  for (const { labelKey } of options) {
+    expect(englishText(labelKey)).toBeDefined();
   }
   // A hook dependency: a new array each time would redraw the filter bar.
   expect(sortOptionsFor(type)).toBe(options);
@@ -55,16 +55,16 @@ test("a Shows library tells the show's date from its newest episode's", () => {
     "ProductionYear",
     "PremiereDate",
   ]);
-  expect(labelOf("tvshows", SortByOption.DateCreated)).toBe("Date Show Added");
+  expect(labelOf("tvshows", SortByOption.DateCreated)).toBe("Date show added");
   expect(labelOf("tvshows", SortByOption.DateLastContentAdded)).toBe(
-    "Date Episode Added",
+    "Date episode added",
   );
-  expect(labelOf("movies", SortByOption.DateCreated)).toBe("Date Added");
+  expect(labelOf("movies", SortByOption.DateCreated)).toBe("Date added");
 });
 
 test("a list of playlists is sorted by when each one changed", () => {
   expect(labelOf("playlists", SortByOption.DateLastContentAdded)).toBe(
-    "Date Playlist Updated",
+    "Date playlist updated",
   );
 });
 

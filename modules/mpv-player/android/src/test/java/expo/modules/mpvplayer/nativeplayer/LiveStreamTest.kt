@@ -272,7 +272,7 @@ class LiveStreamTest {
     fun thePictureInPictureWindowSkipsThroughAFilm() {
         val actions = PiPActions.buildActions(RuntimeEnvironment.getApplication(), isPlaying = true, canSeek = true)
 
-        assertEquals(listOf("Seek -15s", "Pause", "Seek +15s"), actions.map { it.title.toString() })
+        assertEquals(listOf("Skip back", "Pause", "Skip forward"), actions.map { it.title.toString() })
     }
 
     // The skip indicator showed over a stream that did not move.

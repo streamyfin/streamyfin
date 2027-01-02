@@ -163,7 +163,7 @@ struct TVSubtitleSearchPanel: View {
 							Image(systemName: "ear")
 						}
 						if result.aiTranslated {
-							Text("AI")
+							Text(viewModel.str("aiTranslated", "AI"))
 								.font(.system(size: 20, weight: .bold))
 						}
 					}

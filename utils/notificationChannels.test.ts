@@ -1,3 +1,4 @@
+import { englishText } from "@/test-utils/englishCatalogue";
 import {
   createNotificationChannels,
   NOTIFICATION_CHANNELS,
@@ -10,7 +11,7 @@ describe("the Android channels", () => {
     await createNotificationChannels(
       {
         setNotificationChannelAsync,
-        AndroidImportance: { DEFAULT: 3, HIGH: 4 },
+        AndroidImportance: { LOW: 2, DEFAULT: 3, HIGH: 4 },
       },
       (key: string) => key,
     );
@@ -21,7 +22,7 @@ describe("the Android channels", () => {
       "account",
       "server-alerts",
     ]);
-    expect(setNotificationChannelAsync).toHaveBeenCalledTimes(4);
+    expect(setNotificationChannelAsync).toHaveBeenCalledTimes(5);
     expect(setNotificationChannelAsync).toHaveBeenCalledWith(
       "server-alerts",
       expect.objectContaining({
@@ -39,7 +40,7 @@ describe("the Android channels", () => {
     await createNotificationChannels(
       {
         setNotificationChannelAsync,
-        AndroidImportance: { DEFAULT: 3, HIGH: 4 },
+        AndroidImportance: { LOW: 2, DEFAULT: 3, HIGH: 4 },
       },
       (key: string) => key,
     );
@@ -56,6 +57,29 @@ describe("the Android channels", () => {
       requests: 3,
       account: 4,
       "server-alerts": 3,
+      streamyfin_video_playback: 2,
     });
+  });
+
+  // Kotlin has no translations: the channel it posts to is named here, or stays in English.
+  test("name the player's channel, under the id Kotlin posts to", async () => {
+    const setNotificationChannelAsync = jest.fn();
+    await createNotificationChannels(
+      {
+        setNotificationChannelAsync,
+        AndroidImportance: { LOW: 2, DEFAULT: 3, HIGH: 4 },
+      },
+      (key: string) => englishText(key) ?? "",
+    );
+
+    expect(setNotificationChannelAsync).toHaveBeenLastCalledWith(
+      "streamyfin_video_playback",
+      {
+        name: "Video playback",
+        description: "Controls for the video that is playing",
+        importance: 2,
+        showBadge: false,
+      },
+    );
   });
 });

@@ -55,7 +55,7 @@ const remoteUi = (
   hapticsEnabled: !settings.disableHapticFeedback,
   // The phone's own lookup adds a file to a local player, which there is none of here: the server's search only.
   subtitleSearchEnabled: subtitleSearch,
-  ...subtitleSearchLanguageOptions(settings),
+  ...subtitleSearchLanguageOptions(settings, t),
   strings: buildNativePlayerStrings(t),
   // The TV's button opens the Cast sheet over the screen.
   outputPickerStrings: buildOutputPickerStrings(t),
