@@ -59,7 +59,10 @@ export default function TopShelfPlayRedirect() {
       // has a sane screen underneath, then run the play chooser: native
       // player when the TV toggle is on, JS route otherwise.
       router.replace("/(auth)/(tabs)/(home)");
-      void playMedia({ itemId: id, offline: false }, { item });
+      void playMedia(
+        { itemId: id, offline: false },
+        { item, outlivesScreen: true },
+      );
     })();
   }, [api, id, rootNavigationState?.key, router, playMedia, user?.Id]);
 

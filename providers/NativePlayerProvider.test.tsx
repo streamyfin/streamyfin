@@ -19,6 +19,7 @@ import {
 } from "@/constants/Playback";
 import { useWebSocket } from "@/hooks/useWebsockets";
 import type { NativePlayerEvents } from "@/modules/mpv-player";
+import { apiAtom } from "@/providers/JellyfinProvider";
 import type { useWebSocketContext } from "@/providers/WebSocketProvider";
 import { musicContent } from "@/services/audio/musicContent";
 import { networkStatusModule } from "@/test-utils/appProviders";
@@ -295,6 +296,8 @@ const mockNegotiation = {
   failing: new Set<string>(),
   /** Each stream negotiated from now on is a transcode. */
   transcoding: false,
+  /** Each stream negotiated from now on opens a local resume playlist, its conversion started ahead of the player. */
+  prepared: false,
   /** The streams the server lists for each negotiated source. */
   streams: undefined as object[] | undefined,
   /** The audio index each negotiated session starts on. */
@@ -359,6 +362,7 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
   },
   trackTagLabels: () => ({}),
   buildNativePlayerConfig: async (params: {
+    api: object | null;
     req: {
       itemId: string;
       offline?: boolean;
@@ -386,6 +390,7 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
     return {
       config: { stream: { url, autoplay: true }, engine: mockEngine },
       seed: {
+        api: params.api,
         item: item ?? {
           Id: req.itemId,
           Name: req.itemId,
@@ -425,6 +430,7 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
           : null,
         stream: {
           url,
+          serverUrl: mockNegotiation.prepared ? url : undefined,
           sessionId: playSessionId,
           mediaSource: {
             Id:
@@ -879,6 +885,12 @@ const holdNegotiations = () => {
   mockNegotiation.held = true;
 };
 
+/** Whether each stream negotiation so far was told nobody waits for it any more. */
+const abandonedNegotiations = () =>
+  mockNegotiation.params.map(
+    (params) => (params as { signal?: AbortSignal }).signal?.aborted,
+  );
+
 const releaseNegotiations = async () => {
   mockNegotiation.held = false;
   const waiting = mockNegotiation.waiting.splice(0);
@@ -923,6 +935,38 @@ const closedLiveStreams = () =>
     );
     return match ? [match[1]] : [];
   });
+
+/** Holds every stop report until the returned release is called. */
+const holdStopReports = () => {
+  const pending: Array<() => void> = [];
+  api.mock.resetHandlers();
+  api.mock
+    .onPost("https://jellyfin.example.com/Sessions/Playing/Stopped")
+    .reply(
+      () =>
+        new Promise((resolve) => {
+          pending.push(() => resolve([200, {}]));
+        }),
+    );
+  api.mock.onAny().reply(200, {});
+  return async () => {
+    await act(async () => {
+      for (const release of pending.splice(0)) release();
+    });
+    await settle();
+  };
+};
+
+const pickQuality = async (bitrateValue: number) => {
+  await act(async () =>
+    mockNative.emit("onQualitySelected", { bitrateValue, positionSec: 60 }),
+  );
+  await settle();
+};
+
+/** The playbacks whose conversion the app asked the server to end. */
+const endedConversions = () =>
+  api.mock.history.delete.map(({ params }) => params.playSessionId);
 
 /**
  * Starts a request and lets it run up to whatever holds it. Wrapped: an async
@@ -978,6 +1022,7 @@ beforeEach(() => {
   mockNegotiation.streams = undefined;
   mockNegotiation.audioIndex = undefined;
   mockNegotiation.transcoding = false;
+  mockNegotiation.prepared = false;
   mockNegotiation.tunerSourceId = undefined;
   mockSeed.subtitleIndex = -1;
   mockSeed.burnedInSubtitleIndex = undefined;
@@ -1063,6 +1108,19 @@ describe("a swap the player closes under", () => {
     },
   );
 
+  // The server may be converting for it already: closing is what ends that.
+  test.each(swaps)("%s still being prepared is told so", async (_name, ask) => {
+    await mount();
+    await open("item-1");
+    holdNegotiations();
+    await start(ask);
+
+    expect(abandonedNegotiations().at(-1)).toBe(false);
+    await startClosing();
+
+    expect(abandonedNegotiations().at(-1)).toBe(true);
+  });
+
   // Android drops its session right after emitting onDismiss, iOS once the
   // fade is over: presenting then succeeds, and the closed player reopens.
   test("a play request does not reopen a player that has finished closing", async () => {
@@ -1138,6 +1196,7 @@ describe("a swap whose stream ended under it", () => {
     );
 
     await startClosing("playbackEnded");
+    expect(abandonedNegotiations().at(-1)).toBe(false);
     await releaseNegotiations();
     // Not while the closing player still holds the module, which iOS
     // refuses (Sentry REACT-NATIVE-BR).
@@ -3244,6 +3303,8 @@ describe("a play overtaken before it took the player", () => {
     holdNegotiations();
     const first = await start(() => play("item-1"));
     const second = await start(() => play("item-3"));
+    // The server may be converting a film for the first, which nobody watches.
+    expect(abandonedNegotiations()).toEqual([true, false]);
 
     await releaseNegotiations();
 
@@ -3255,6 +3316,129 @@ describe("a play overtaken before it took the player", () => {
     expect(mockNative.presented).toEqual([
       expect.stringContaining("/Videos/item-3/"),
     ]);
+  });
+});
+
+// Preparing a converted film takes seconds: one left meanwhile opened over the
+// screen the viewer had gone back to.
+describe("a play whose page the viewer left", () => {
+  const playFrom = (page: AbortController, itemId: string) =>
+    player.presentFromRequest(
+      { itemId, offline: false },
+      { signal: page.signal },
+    );
+
+  test("opens nothing, and the server stops converting for it", async () => {
+    mockNegotiation.prepared = true;
+    await mount();
+    holdNegotiations();
+    const page = new AbortController();
+    const left = await start(() => playFrom(page, "item-1"));
+
+    page.abort();
+    expect(abandonedNegotiations()).toEqual([true]);
+    await releaseNegotiations();
+
+    // Not a decline: its caller would open the JS player.
+    await expect(left.done).resolves.toBe(true);
+    expect(mockNative.presented).toEqual([]);
+    expect(endedConversions()).toEqual(["play-session-1"]);
+  });
+
+  test("plays on once its player opened, and so does the play after it", async () => {
+    mockNegotiation.prepared = true;
+    await mount();
+    const page = new AbortController();
+    await act(async () => {
+      await playFrom(page, "item-1");
+    });
+    holdNegotiations();
+    await start(() => play("item-3"));
+
+    page.abort();
+
+    expect(mockNative.session).not.toBeNull();
+    expect(abandonedNegotiations().at(-1)).toBe(false);
+    expect(endedConversions()).toEqual([]);
+  });
+
+  // The film in the picture in picture window is over for the server by then:
+  // kept, it would stall there and lose its place.
+  test("goes on once the film it replaces was reported as stopped", async () => {
+    mockNegotiation.prepared = true;
+    await mount();
+    await open("item-1");
+    const releaseStops = holdStopReports();
+    const page = new AbortController();
+    await start(() => playFrom(page, "item-2"));
+
+    page.abort();
+    await releaseStops();
+
+    expect(mockNative.loaded).toHaveLength(1);
+    expect(endedConversions()).toEqual([]);
+    expect(serverReports().at(-1)).toBe("start play-session-2");
+  });
+});
+
+describe("a conversion started ahead of the player", () => {
+  // A film resumed in MP4 is converted from before the player takes it, and a
+  // stream that never played gets no stop report to end that.
+  test.each([
+    ["a newer pick", () => pickQuality(2_000_000)],
+    [
+      "a remote Stop",
+      () => act(async () => socketMessage("Playstate", { Command: "Stop" })),
+    ],
+    ["the player closing", () => startClosing()],
+  ])("ends with a swap given up for %s", async (_name, giveUp) => {
+    await mount();
+    mockNegotiation.prepared = true;
+    await open("item-1");
+    const releaseStops = holdStopReports();
+
+    await pickQuality(4_000_000);
+    await giveUp();
+    await releaseStops();
+
+    expect(endedConversions()).toEqual(["play-session-2"]);
+  });
+
+  // Another account can sign in meanwhile, on a server that knows nothing of it.
+  test("ends on the server it was started on", async () => {
+    const store = getDefaultStore();
+    const newAccount = makeApi({});
+    await mount();
+    mockNegotiation.prepared = true;
+    await open("item-1");
+    const releaseStops = holdStopReports();
+
+    await pickQuality(4_000_000);
+    try {
+      await act(async () => store.set(apiAtom, newAccount));
+      await startClosing();
+      await releaseStops();
+    } finally {
+      await act(async () => store.set(apiAtom, api));
+    }
+
+    expect(endedConversions()).toEqual(["play-session-2"]);
+    expect(newAccount.mock.history.delete).toEqual([]);
+  });
+
+  test("is left to the stop report once the player took it", async () => {
+    await mount();
+    mockNegotiation.prepared = true;
+    await open("item-1");
+
+    await pickQuality(4_000_000);
+    await act(async () =>
+      mockNative.emit("onLoad", { url: mockNative.loaded[0] }),
+    );
+    await startClosing();
+
+    expect(serverReports().at(-1)).toBe("stop play-session-2");
+    expect(endedConversions()).toEqual([]);
   });
 });
 
@@ -3545,6 +3729,8 @@ describe("a play from another client, by what it starts with", () => {
     await act(async () => void play("item-2"));
     await act(async () => socketMessage("Play", { ItemIds: ["song-1"] }));
     await waitFor(() => expect(startMusic).toHaveBeenCalled());
+    // Told at once, or the server goes on converting under the songs.
+    expect(abandonedNegotiations()).toEqual([true]);
     await releaseNegotiations();
     expect(mockNative.presented).toEqual([]);
   });
@@ -3696,6 +3882,7 @@ describe("a remote play the native player declines", () => {
     await remotePlay("item-2");
     await settle();
     await act(async () => socketMessage("Playstate", { Command: "Stop" }));
+    expect(abandonedNegotiations().at(-1)).toBe(true);
     await releaseNegotiations();
     await act(async () => {
       for (const finish of mockNative.pendingDismisses.splice(0)) finish();
@@ -4867,34 +5054,6 @@ describe("a Live TV stream", () => {
     expect(mockNative.loaded).toHaveLength(1);
     expect(liveStreamReleases()).toEqual(["live-play-session-1"]);
   });
-
-  /** Holds every stop report until the returned release is called. */
-  const holdStopReports = () => {
-    const pending: Array<() => void> = [];
-    api.mock.resetHandlers();
-    api.mock
-      .onPost("https://jellyfin.example.com/Sessions/Playing/Stopped")
-      .reply(
-        () =>
-          new Promise((resolve) => {
-            pending.push(() => resolve([200, {}]));
-          }),
-      );
-    api.mock.onAny().reply(200, {});
-    return async () => {
-      await act(async () => {
-        for (const release of pending.splice(0)) release();
-      });
-      await settle();
-    };
-  };
-
-  const pickQuality = async (bitrateValue: number) => {
-    await act(async () =>
-      mockNative.emit("onQualitySelected", { bitrateValue, positionSec: 60 }),
-    );
-    await settle();
-  };
 
   test("a foreground remote swap commits before the Stop reply can arrive in the background", async () => {
     await mount();

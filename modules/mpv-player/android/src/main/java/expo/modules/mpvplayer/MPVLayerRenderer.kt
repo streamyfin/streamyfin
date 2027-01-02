@@ -230,6 +230,7 @@ class MPVLayerRenderer(
     
     // Current video config
     private var currentUrl: String? = null
+    private var currentServerUrl: String? = null
     private var currentHeaders: Map<String, String>? = null
     // How mpv reaches the file it was told to open last. Set on the control queue, and like that
     // queue replaced with every mpv instance: one that hung must not close the next one's.
@@ -521,6 +522,7 @@ class MPVLayerRenderer(
         // screen doesn't observe stale position/duration values during the
         // (async) teardown below.
         currentUrl = null
+        currentServerUrl = null
         currentHeaders = null
         pendingExternalSubtitles.set(null)
         activeExternalSubtitles = emptyList()
@@ -748,6 +750,7 @@ class MPVLayerRenderer(
         load(
             VideoLoadConfig(
                 url = url,
+                serverUrl = currentServerUrl,
                 headers = currentHeaders,
                 startPosition = cachedPosition,
                 loop = currentLoop,
@@ -815,7 +818,9 @@ class MPVLayerRenderer(
     ) {
         invalidateSeekReports()
         val generation = loadGenerations.begin()
-        currentUrl = config.url
+        val url = playlistToLoad(config.url, config.serverUrl)
+        currentUrl = url
+        currentServerUrl = config.serverUrl
         currentHeaders = config.headers
         activeExternalSubtitles = config.externalSubtitles ?: emptyList()
         this.currentLoop = config.loop
@@ -840,7 +845,7 @@ class MPVLayerRenderer(
         // Dropped if a newer load comes before mpv gets to it.
         val target = mpv
         if (target != null) {
-            val openIt = { open(target, complete(target, config), generation) }
+            val openIt = { open(target, complete(target, config.copy(url = url)), generation) }
             if (reopen) controls.reopenFile(openIt) else controls.replaceFile(openIt)
         } else {
             loadGenerations.open(generation)
@@ -912,7 +917,8 @@ class MPVLayerRenderer(
         }
 
         // Load the file
-        player.command(arrayOf("loadfile", access.address(config.url), "replace"))
+        // Read back from mpv: a reload carries no cache setting of its own.
+        player.command(mpvLoadCommand(access.address(config.url), player.getPropertyString("cache")))
         replaced?.let(streamAccess::drop)
         // loadfile left this file as the playlist's only entry; its
         // MPV_EVENT_START_FILE is matched by that entry's id.
@@ -949,6 +955,7 @@ class MPVLayerRenderer(
             load(
                 VideoLoadConfig(
                     url = url,
+                    serverUrl = currentServerUrl,
                     headers = currentHeaders,
                     loop = currentLoop,
                     isLive = currentIsLive,
@@ -1666,6 +1673,7 @@ class MPVLayerRenderer(
             }
             MPVLib.MPV_EVENT_FILE_LOADED -> {
                 didNotifyPlaybackEnd = false
+                closeLoadedPlaylist(loadGenerations) { currentUrl }
                 // What follows is the next file's, if this one is being replaced.
                 val opened = loadGenerations.current ?: return
                 val player = mpv ?: return

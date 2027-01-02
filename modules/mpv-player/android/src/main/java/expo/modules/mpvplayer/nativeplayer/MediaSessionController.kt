@@ -1,6 +1,7 @@
 package expo.modules.mpvplayer.nativeplayer
 
 import android.content.Context
+import expo.modules.mpvplayer.isNetworkStream
 import expo.modules.mpvplayer.playback.MediaPlaybackController
 import expo.modules.mpvplayer.playback.MediaPlaybackTarget
 import expo.modules.mpvplayer.playback.NowPlayingInfo
@@ -22,7 +23,7 @@ class MediaSessionController(
         override val positionSeconds get() = viewModel.sessionPosition
         override val durationSeconds get() = viewModel.streamDuration
         override val playbackSpeed get() = viewModel.playbackRate
-        override val isNetworkSource get() = viewModel.sourceUrl.startsWith("http", ignoreCase = true)
+        override val isNetworkSource get() = isNetworkStream(viewModel.sourceUrl)
         override val nowPlaying get() = nowPlayingInfo(viewModel.metadata)
         // The skips the on-screen and remote buttons use.
         override val seekForwardSeconds get() = viewModel.uiOptions.seekForwardSec

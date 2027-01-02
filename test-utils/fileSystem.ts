@@ -138,6 +138,12 @@ class FakeFile extends FakeEntry {
     }
   }
 
+  /** Creates the file when it is missing, like the real one. */
+  writeSync(content: string) {
+    existing.add(this.location);
+    contents.set(this.location, new TextEncoder().encode(content));
+  }
+
   /** Sizes are modelled only where a spec sets one (see fakeFiles.setSize). */
   info() {
     return { exists: this.exists, size: this.size };
@@ -210,7 +216,7 @@ export const DISK_AVAILABLE = 10_000_000_000;
  *
  * Only what the app's delete, download and completeness-probe paths call is implemented: the
  * `File` and `Directory` constructors, `uri`, `exists`, `size`, `delete()`,
- * `File.downloadFileAsync()`, `File.write()`, `File.text()`, `File.move()`, `File.info()`, `File.open()` with its
+ * `File.downloadFileAsync()`, `File.write()`, `File.writeSync()`, `File.text()`, `File.move()`, `File.info()`, `File.open()` with its
  * handle's `offset`, `size`, `readBytesSync()` and `close()`, and `create()` and `list()` on a directory.
  */
 export const fileSystemModule = {
@@ -241,6 +247,11 @@ export const fakeFiles = {
   },
   /** Everything still on the fake disk. */
   remaining: () => [...existing],
+  /** What was last written to `path`, if anything was. */
+  content: (path: string) => {
+    const bytes = contents.get(path);
+    return bytes && new TextDecoder().decode(bytes);
+  },
   /** Every path deleted so far, in order. */
   deleted: () => [...deleted],
   /** Every download so far, in order. */

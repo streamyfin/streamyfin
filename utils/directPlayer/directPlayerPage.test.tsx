@@ -204,6 +204,7 @@ let mockAutoSubtitle: {
 } | null = null;
 const mockAskedAudio: (number | undefined)[] = [];
 const mockAskedSubtitles: (number | undefined)[] = [];
+const mockAskedSignals: (AbortSignal | undefined)[] = [];
 /** Holds the next stream negotiation until `release` is called. */
 const mockStreamHold: {
   failure?: "incomplete" | Error;
@@ -211,8 +212,9 @@ const mockStreamHold: {
   release?: () => void;
   liveStreamId?: string;
   requiredHttpHeaders?: Record<string, string>;
-  remote?: boolean;
   url?: string;
+  serverUrl?: string;
+  remote?: boolean;
 } = { held: false };
 /** The max streaming bitrate of each stream the page asked the server for. */
 const mockAskedBitrates: (number | undefined)[] = [];
@@ -391,13 +393,16 @@ jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
     maxStreamingBitrate,
     subtitleStreamIndex,
     forceOriginal,
+    signal,
   }: {
     item: { Id: string };
     audioStreamIndex?: number;
     maxStreamingBitrate?: number;
     subtitleStreamIndex?: number;
     forceOriginal?: boolean;
+    signal?: AbortSignal;
   }) => {
+    mockAskedSignals.push(signal);
     mockAskedBitrates.push(maxStreamingBitrate);
     mockAskedOriginals.push(forceOriginal);
     mockAskedAudio.push(audioStreamIndex);
@@ -419,6 +424,7 @@ jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
       url:
         mockStreamHold.url ??
         `https://jellyfin.example.com/Videos/${item.Id}/stream.mkv`,
+      serverUrl: mockStreamHold.serverUrl,
       requiredHttpHeaders: mockStreamHold.requiredHttpHeaders,
     };
   },
@@ -682,8 +688,9 @@ describe("direct player stop report", () => {
     mockPlayer.setAudioTrack.mockClear();
     mockStreamHold.liveStreamId = undefined;
     mockStreamHold.requiredHttpHeaders = undefined;
-    mockStreamHold.remote = undefined;
     mockStreamHold.url = undefined;
+    mockStreamHold.serverUrl = undefined;
+    mockStreamHold.remote = undefined;
     mockStreamHold.held = false;
     mockStreamHold.release = undefined;
     mockRouter.setParams.mockClear();
@@ -2760,6 +2767,21 @@ describe("direct player stop report", () => {
 
       expect(liveStreamReleases()).toEqual(["live-1", "live-1"]);
       expect(mockPlayerMounts).toBe(mounts);
+      expect(mockAskedSignals.at(-1)?.aborted).toBe(true);
+    });
+
+    // The server may be converting a film for it, which nobody will watch.
+    test("tells a stream still being prepared that the page was left", async () => {
+      mockStreamHold.held = true;
+      mockAskedSignals.length = 0;
+      await render(<DirectPlayerPage />);
+      await waitFor(() => expect(mockAskedSignals).toHaveLength(1));
+      const [signal] = mockAskedSignals;
+      expect(signal?.aborted).toBe(false);
+
+      await screen.unmount();
+
+      expect(signal?.aborted).toBe(true);
     });
 
     describe("a remote with separate Play and Pause keys", () => {
@@ -4154,6 +4176,26 @@ describe("direct player stop report", () => {
     });
   });
 
+  // Android may clear the file from its cache while the film is paused.
+  test("gives the player the server's address beside a local resume playlist", async () => {
+    mockStreamHold.url = "file:///cache/resume-playlist/s1/master.m3u8";
+    mockStreamHold.serverUrl = "https://jellyfin.example.com/master.m3u8";
+    await openPlayer();
+
+    expect(mockPlayerProps?.source?.serverUrl).toBe(mockStreamHold.serverUrl);
+  });
+
+  // The file is local, its segments still come from the server.
+  test("asks for the app language on a local resume playlist too", async () => {
+    mockStreamHold.url = "file:///cache/resume-playlist/s1/master.m3u8";
+    await openPlayer();
+
+    expect(mockPlayerProps?.source?.headers).toHaveProperty(
+      "Accept-Language",
+      "sv",
+    );
+  });
+
   // The stream's address holds the key, so the token stays out of the headers.
   // Authorization itself has to be there: Cloudflare caches an .mp4 piece, its
   // 404 included, unless the request carries one.
@@ -4200,6 +4242,27 @@ describe("direct player stop report", () => {
       "Accept-Language": "sv",
       Authorization: 'MediaBrowser Token=""',
     });
+  });
+
+  // The playlist is a file on the device: the address to judge is the server's.
+  test("sends the Authorization on a remote source resumed through a local playlist", async () => {
+    mockStreamHold.remote = true;
+    mockStreamHold.url = "file:///cache/resume-playlist/s1/master.m3u8";
+    mockTranscodingUrl = "/videos/item-1/master.m3u8";
+    await openPlayer();
+
+    expect(mockPlayerProps?.source?.headers).toEqual({
+      "Accept-Language": "sv",
+      Authorization: 'MediaBrowser Token=""',
+    });
+  });
+
+  test("sends no header to the host of a remote source played directly", async () => {
+    mockStreamHold.remote = true;
+    mockStreamHold.url = "https://cdn.example/film.mp4";
+    await openPlayer();
+
+    expect(mockPlayerProps?.source?.headers).toBeUndefined();
   });
 
   // A header of that name takes the place of the login.

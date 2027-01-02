@@ -6,11 +6,16 @@ jest.mock(
   () => jest.requireActual("@/test-utils/stubModules").expoWithoutNativeModule,
 );
 
+import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import { bodyContaining, makeApi } from "@/test-utils/jellyfinApi";
 import { isExpectedError } from "@/utils/errors";
 import type { PlayerType } from "../../profiles/native";
 import { getSubtitleProfiles } from "../../profiles/subtitles";
 import { getDownloadStreamUrl, getStreamUrl } from "./getStreamUrl";
+
+jest.mock("@/utils/customHeaders", () =>
+  jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
+);
 
 describe("getStreamUrl", () => {
   test("direct play URL carries the source container and the ApiKey", async () => {
@@ -992,4 +997,117 @@ describe("getDownloadStreamUrl", () => {
       );
     });
   });
+});
+
+describe("a converted film resumed partway", () => {
+  const SERVER = "https://jellyfin.example.com";
+  const TRANSCODE = "/videos/item-1/master.m3u8?ApiKey=SECRET_TOKEN";
+  const LOCAL = "file:///cache/resume-playlist/session-1/master.m3u8";
+
+  const urlFor = async ({
+    os = "android" as "android" | "ios",
+    player = "mpv" as PlayerType,
+    startTimeTicks = 40_000_000,
+    transcodingUrl = TRANSCODE as string | null,
+    segments = `#EXT-X-TARGETDURATION:3\n${"#EXTINF:3,\n0.ts\n".repeat(20)}`,
+  } = {}) => {
+    stubReactNative({ OS: os });
+    const api = makeApi();
+    api.mock.onPost(/\/PlaybackInfo/).reply(200, {
+      PlaySessionId: "session-1",
+      MediaSources: [
+        { Id: "media-1", Container: "mkv", TranscodingUrl: transcodingUrl },
+      ],
+    });
+    api.mock
+      .onGet(/master\.m3u8/)
+      .reply(200, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nmain.m3u8\n");
+    api.mock
+      .onGet(/main\.m3u8/)
+      .reply(
+        200,
+        `#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n${segments}#EXT-X-ENDLIST\n`,
+      );
+    api.mock.onGet(/\.(ts|mp4)$/).reply(206, "G");
+    const result = await getStreamUrl({
+      api,
+      item: { Id: "item-1", Type: "Movie" },
+      userId: "user-1",
+      startTimeTicks,
+      deviceProfile: {},
+      player,
+    });
+    return {
+      url: result!.url,
+      serverUrl: result!.serverUrl,
+      asked: api.mock.history.get.length,
+      lastAsked: api.mock.history.get.at(-1)?.url,
+    };
+  };
+
+  afterEach(() => {
+    stubReactNative();
+    setJellyfinHeaders();
+  });
+
+  // Android may clear the local playlist from the cache: the player then goes
+  // back to the server's.
+  test("opens on a local playlist that starts at the resume point, the server's kept beside it", async () => {
+    expect(await urlFor()).toMatchObject({
+      url: LOCAL,
+      serverUrl: `${SERVER}${TRANSCODE}`,
+    });
+  });
+
+  test("keeps the server's playlist when the user set custom headers for it", async () => {
+    setJellyfinHeaders({ "X-Proxy-Key": "value" }, SERVER);
+    expect(await urlFor()).toEqual({
+      url: `${SERVER}${TRANSCODE}`,
+      asked: 0,
+    });
+  });
+
+  // iOS and Apple TV ship an FFmpeg that seeks to the wrong place in such a
+  // playlist, and ExoPlayer starts at the right segment by itself.
+  test.each([
+    ["on iOS", { os: "ios" as const }],
+    ["with ExoPlayer", { player: "exoplayer" as const }],
+    ["from the start", { startTimeTicks: 0 }],
+  ])("keeps the server's playlist %s", async (_, options) => {
+    expect(await urlFor(options)).toEqual({
+      url: `${SERVER}${TRANSCODE}`,
+      asked: 0,
+    });
+  });
+
+  test("asks nothing more for a film played without conversion or as one file", async () => {
+    expect((await urlFor({ transcodingUrl: null })).asked).toBe(0);
+    expect(
+      (await urlFor({ transcodingUrl: "/videos/item-1/stream.mp4?a=1" })).asked,
+    ).toBe(0);
+  });
+
+  // The players open at the whole second before the resume point, which can lie
+  // in the segment before: asked for after the later one, it would make the
+  // server convert twice.
+  test.each([
+    [129.2, 3.003, 42],
+    [129.129, 3.003, 42],
+    [130.6, 3.003, 43],
+    [132.132, 3.003, 43],
+    [300, 3, 99],
+  ])(
+    "resumed at %s s in MP4 segments of %s s, asks for segment %s first",
+    async (seconds, length, segment) => {
+      const list = Array.from(
+        { length: 120 },
+        (_, n) => `#EXTINF:${length},\n${n}.mp4\n`,
+      );
+      const { lastAsked } = await urlFor({
+        startTimeTicks: Math.round(seconds * 10_000_000),
+        segments: `#EXT-X-MAP:URI="-1.mp4"\n${list.join("")}`,
+      });
+      expect(lastAsked).toBe(`${SERVER}/videos/item-1/${segment}.mp4`);
+    },
+  );
 });

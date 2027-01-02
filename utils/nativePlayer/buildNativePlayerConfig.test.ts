@@ -164,6 +164,21 @@ describe("the native player's stream headers", () => {
     });
   });
 
+  // The file is local, its segments still come from the server.
+  test("go with a local resume playlist too", async () => {
+    setJellyfinHeaders({ "X-Proxy": "secret" }, SERVER);
+
+    expect(
+      await streamHeaders({
+        url: "file:///cache/resume-playlist/session-1/master.m3u8",
+      }),
+    ).toEqual({
+      "X-Proxy": "secret",
+      "Accept-Language": "sv",
+      Authorization: 'MediaBrowser Token=""',
+    });
+  });
+
   // An M3U tuner asks for a browser User-Agent. The server fetches the tuner
   // with it; sent to the server, it reads as a browser to a proxy in front.
   test("leave out what the source requires when the server serves the stream", async () => {
@@ -211,6 +226,34 @@ describe("the native player's stream headers", () => {
       Authorization: 'MediaBrowser Token=""',
       "X-Proxy": "secret",
     });
+  });
+
+  // The playlist is a file on the device: the address to judge is the server's.
+  test("carry the Authorization on a remote source resumed through a local playlist", async () => {
+    setJellyfinHeaders({ "X-Proxy": "secret" }, SERVER);
+
+    expect(
+      await streamHeaders({
+        url: "file:///cache/resume-playlist/session-1/master.m3u8",
+        remote: true,
+        transcodingUrl: "/videos/1/master.m3u8",
+      }),
+    ).toEqual({
+      "Accept-Language": "sv",
+      Authorization: 'MediaBrowser Token=""',
+      "X-Proxy": "secret",
+    });
+  });
+
+  test("leave the Authorization out of a remote source played from its own host", async () => {
+    setJellyfinHeaders({ "X-Proxy": "secret" }, SERVER);
+
+    expect(
+      await streamHeaders({
+        url: "https://cdn.example/film.mp4",
+        remote: true,
+      }),
+    ).toBeUndefined();
   });
 
   // A header of that name takes the place of the login.
@@ -279,6 +322,40 @@ describe("the native player's video output driver", () => {
     expect(built?.config.engine).toBe("mpv");
     expect(built?.config.voDriver).toBeUndefined();
   });
+});
+
+// Android may clear the local playlist from its cache while the film is paused.
+test("the server's address goes with a local resume playlist, and the play that may be left with the request", async () => {
+  const local = "file:///cache/resume-playlist/session-1/master.m3u8";
+  const serverUrl = `${SERVER}/videos/1/master.m3u8`;
+  jest.mocked(getStreamUrl).mockResolvedValue({
+    url: local,
+    serverUrl,
+    sessionId: "session-1",
+    mediaSource: { Id: "source-1", MediaStreams: [] },
+  } as Awaited<ReturnType<typeof getStreamUrl>>);
+  const { signal } = new AbortController();
+
+  const built = await buildNativePlayerConfig({
+    api,
+    userId: "user-1",
+    settings: {
+      playbackSpeedPerShow: {},
+      playbackSpeedPerMedia: {},
+    } as Settings,
+    req: { itemId: "item-1", offline: false },
+    getDownloadedItemById: () => undefined,
+    strings: {} as NativePlayerStrings,
+    originalLabel: "Original",
+    burnedInLabel: (subtitle: string) => subtitle,
+    trackTags: { forced: "Forced", default: "Default", external: "External" },
+    qualityLabel: (bitrate: { key: string }) => bitrate.key,
+    item,
+    signal,
+  });
+
+  expect(built?.config.stream).toMatchObject({ url: local, serverUrl });
+  expect(jest.mocked(getStreamUrl).mock.calls.at(-1)?.[0].signal).toBe(signal);
 });
 
 describe("the native player's item length", () => {

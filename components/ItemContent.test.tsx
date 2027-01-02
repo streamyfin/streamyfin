@@ -1,5 +1,6 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { render, screen } from "@testing-library/react-native";
+import { act, render, screen } from "@testing-library/react-native";
+import { Dimensions } from "react-native";
 import { ItemContent } from "@/components/ItemContent";
 import { navigation } from "@/test-utils/expoRouter";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
@@ -127,6 +128,7 @@ type PlayButtonProps = {
   disabled?: boolean;
 };
 let mockPlayButtonProps: PlayButtonProps | null = null;
+const mockPlayButtonGone = jest.fn();
 let mockOptionsProps: { onShowDetails?: () => void } | null = null;
 jest.mock("@/components/MediaSourceButton", () => ({
   MediaSourceButton: (props: { onShowDetails?: () => void }) => {
@@ -144,6 +146,7 @@ jest.mock("@/components/DownloadItem", () => ({
 jest.mock("@/components/PlayButton", () => ({
   PlayButton: (props: PlayButtonProps) => {
     mockPlayButtonProps = props;
+    jest.requireActual("react").useEffect(() => mockPlayButtonGone, []);
     return null;
   },
 }));
@@ -193,6 +196,7 @@ const renderPage = async (
 
 beforeEach(() => {
   mockPlayButtonProps = null;
+  mockPlayButtonGone.mockClear();
   mockOptionsProps = null;
   mockHasDownload = false;
   mockVersionItem = null;
@@ -252,6 +256,28 @@ test("takes the resume point from the page's item, not from a full item loaded b
   expect(
     (await props.loadCompleteItem?.())?.UserData?.PlaybackPositionTicks,
   ).toBe(5);
+});
+
+// A play is dropped with the button that asked for it (usePlayMedia).
+test("keeps its Play button when the phone turns", async () => {
+  await renderPage(movieWithSources);
+
+  const portrait = Dimensions.get("window");
+  const landscape = {
+    ...portrait,
+    width: portrait.height,
+    height: portrait.width,
+  };
+  try {
+    await act(async () =>
+      Dimensions.set({ window: landscape, screen: landscape }),
+    );
+    expect(mockPlayButtonGone).not.toHaveBeenCalled();
+  } finally {
+    await act(async () =>
+      Dimensions.set({ window: portrait, screen: portrait }),
+    );
+  }
 });
 
 // The buttons act on the item they were made for: left over from the episode

@@ -1162,6 +1162,18 @@ class MpvHungCoreControlsTest {
         assertEquals(expected.flatMap { it.second }, mpv.received)
     }
 
+    // Android may have cleared the local playlist that resumes a converted film.
+    @Test fun aResumePlaylistThatIsGoneOpensTheServersInstead() {
+        mpv.coreAnswers.countDown()
+        val gone = "file:///cache/resume-playlist/gone/master.m3u8"
+        renderer.load(VideoLoadConfig(url = gone, serverUrl = "https://server/master.m3u8"))
+        mpvGotEverything()
+        assertEquals(
+            listOf("loadfile https://server/master.m3u8"),
+            mpv.received.filter { it.startsWith("loadfile") },
+        )
+    }
+
     @Test fun aSurfaceGoneBeforeMpvGetsToItIsNotHandedOver() {
         playing("one")
         val busy = busyWith("sub-pos=1")
