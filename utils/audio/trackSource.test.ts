@@ -1,4 +1,7 @@
-import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import type {
+  BaseItemDto,
+  MediaSourceInfo,
+} from "@jellyfin/sdk/lib/generated-client/models";
 import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import {
@@ -85,6 +88,27 @@ describe("where a track plays from", () => {
     expect(resolved.track.title).toBe("Lever du jour");
     expect(resolved.track.artist).toBe("Aurore");
     expect(resolved.track.durationSeconds).toBe(150);
+  });
+
+  it("only a constant rate mp3 streamed as it is may seek fast", async () => {
+    const fastSeekOf = async (source: MediaSourceInfo, localPath?: string) => {
+      const api = makeApi({ PlaySessionId: "p", MediaSources: [source] });
+      const deps = depsWith(api, { localPath: () => localPath ?? null });
+      return (await resolveTrackSource(entry, deps)).track.fastSeek ?? false;
+    };
+    const mp3 = (BitRate: number): MediaSourceInfo => ({
+      Container: "mp3",
+      RunTimeTicks: 2_799_477_777,
+      MediaStreams: [
+        { Type: "Audio", Codec: "mp3", BitRate, SampleRate: 44100 },
+      ],
+    });
+    expect(await fastSeekOf(mp3(128_000))).toBe(true);
+    expect(await fastSeekOf(mp3(191_754))).toBe(false);
+    expect(
+      await fastSeekOf({ ...mp3(128_000), TranscodingUrl: "/audio.ts" }),
+    ).toBe(false);
+    expect(await fastSeekOf(mp3(128_000), "/data/song.mp3")).toBe(false);
   });
 
   it("asks the server with the audio engine's profile", async () => {

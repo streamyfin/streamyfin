@@ -110,6 +110,7 @@ class AudioEngine internal constructor(
     private val entryTracks = mutableMapOf<Long, String>()
     private var nextEntryId: Long? = null
     private var currentHeaders: Map<String, String> = emptyMap()
+    private val fastSeek = AudioFastSeek { mpv?.setPropertyString(AudioFastSeek.OPTION, it) }
     // How mpv reaches the track it opened last, and the one queued behind it.
     private var streamAccess: MpvStreamAccess? = null
 
@@ -119,7 +120,8 @@ class AudioEngine internal constructor(
 
     // A next track whose headers differ from the playing one's is not queued in mpv: the headers are global,
     // so it loads when the playing one ends, and the idle in between is not an end. Nor is one set once the file is
-    // over in mpv, its end still to be read here: mpv would never start it.
+    // over in mpv, its end still to be read here: mpv would never start it. One that seeks another way waits here too,
+    // until the playing one is open (AudioFastSeek).
     private var deferredNext: AudioTrack? = null
     private var awaitingDeferred = false
 
@@ -274,12 +276,13 @@ class AudioEngine internal constructor(
         track?.let { tracks[it.id] = it }
         if (player != null) return player.setNext(track)
         val lib = mpv ?: return
+        val seeksAsSet = fastSeek.queue(track?.fastSeek)
         deferredNext = null
         nextEntryId?.let { id -> indexOfEntry(id)?.let { lib.command(arrayOf("playlist-remove", it.toString())) } }
         nextEntryId = null
         if (track == null) return
-        val access = streamAccess?.takeIf { track.headers == currentHeaders && it.serves(track.url) }
-        if (access == null || !AudioMpv.startsAppended(playlist())) {
+        val access = AudioMpv.accessForNext(track, streamAccess, currentHeaders, seeksAsSet, playlist())
+        if (access == null) {
             deferredNext = track
             return
         }
@@ -371,6 +374,7 @@ class AudioEngine internal constructor(
         currentHeaders = track.headers
         updateHttpHeaders(lib, access.headers.orEmpty())
         paused?.let { lib.setPropertyBoolean("pause", it) }
+        fastSeek.load(track.fastSeek)
         // The start is an option of this file: as a global property it would also apply to the next one.
         val options = if (startSeconds > 0) "start=$startSeconds" else null
         lib.command(loadfileCommand(access.address(track.url), "replace", options, mpvVersion))
@@ -501,6 +505,9 @@ class AudioEngine internal constructor(
             when (eventId) {
                 MPVLib.MPV_EVENT_START_FILE -> onStartFile()
                 MPVLib.MPV_EVENT_FILE_LOADED -> {
+                    fastSeek.loaded()
+                    // One held until this file was open; it stays held when something else keeps it.
+                    deferredNext?.let(::portSetNext)
                     val trackId = playingEntryId()?.let(entryTracks::get) ?: core.trackId ?: return@post
                     core.onFileLoaded(trackId, mpv?.getPropertyDouble("duration") ?: 0.0)
                 }
@@ -526,10 +533,12 @@ class AudioEngine internal constructor(
         val entry = playingEntryId()
         if (entry != null && entry == nextEntryId) nextEntryId = null
         awaitingDeferred = false
+        fastSeek.started()
         core.onFileStarted(entry?.let(entryTracks::get) ?: core.nextTrackId ?: core.trackId ?: return)
     }
 
     private fun onEof() {
+        fastSeek.closed()
         val deferred = deferredNext
         val nextQueued = nextEntryId != null
         // Loading already, this end is the one of a file a load replaced: the core drops it.

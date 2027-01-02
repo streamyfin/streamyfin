@@ -135,7 +135,8 @@ public class StreamyfinAudioModule: Module {
 			artworkUrl: raw["artworkUrl"] as? String,
 			artworkHeaders: raw["artworkHeaders"] as? [String: String],
 			durationSeconds: (raw["durationSeconds"] as? NSNumber)?.doubleValue,
-			volume: (raw["volume"] as? NSNumber)?.doubleValue ?? 1
+			volume: (raw["volume"] as? NSNumber)?.doubleValue ?? 1,
+			fastSeek: raw["fastSeek"] as? Bool ?? false
 		)
 	}
 

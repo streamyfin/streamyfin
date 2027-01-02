@@ -16,11 +16,12 @@ struct AudioTrack {
 	var artworkHeaders: [String: String]?
 	var durationSeconds: Double?
 	var volume: Double = 1
+	var fastSeek = false
 
 	init(
 		id: String, url: String, headers: [String: String] = [:], title: String, artist: String? = nil,
 		album: String? = nil, artworkUrl: String? = nil, artworkHeaders: [String: String]? = nil,
-		durationSeconds: Double? = nil, volume: Double = 1
+		durationSeconds: Double? = nil, volume: Double = 1, fastSeek: Bool = false
 	) {
 		self.id = id
 		self.url = url
@@ -32,6 +33,7 @@ struct AudioTrack {
 		self.artworkHeaders = artworkHeaders
 		self.durationSeconds = durationSeconds
 		self.volume = volume
+		self.fastSeek = fastSeek
 	}
 }
 

@@ -118,6 +118,7 @@ class AudioModule : Module() {
         artworkHeaders = strings(raw["artworkHeaders"]),
         durationSeconds = (raw["durationSeconds"] as? Number)?.toDouble(),
         volume = (raw["volume"] as? Number)?.toDouble() ?: 1.0,
+        fastSeek = raw["fastSeek"] as? Boolean ?: false,
     )
 
     private fun send(event: AudioEvent) {
