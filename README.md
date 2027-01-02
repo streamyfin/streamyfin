@@ -118,7 +118,7 @@
 | **iPhone and iPad** | Install it from the [App Store](https://apps.apple.com/app/streamyfin/id6593660679?l=en-GB). It needs iOS 16.4 or later. |
 | **Apple TV** | Install it from the App Store on your Apple TV. |
 | **Android phone** | Install it from [Google Play](https://play.google.com/store/apps/details?id=com.fredrikburmester.streamyfin), or download the phone APK from the [latest release](https://github.com/streamyfin/streamyfin/releases/latest). It needs Android 8.0 or later. |
-| **Android TV** | Download `streamyfin-android-tv-apk.apk` from the [releases page](https://github.com/streamyfin/streamyfin/releases) and sideload it. If the newest release doesn't list it, take it from the most recent release that does. |
+| **Android TV** | It's in public beta on Google Play, open to everyone. [Join the beta](https://play.google.com/apps/testing/com.fredrikburmester.streamyfin) with the Google account your TV uses, then install Streamyfin from Google Play on the TV. Android phones have an open beta on Google Play too, with the same sign-up, so your phone can get beta versions as well. Or download `streamyfin-android-tv-apk.apk` from the [releases page](https://github.com/streamyfin/streamyfin/releases) and sideload it; if the newest release doesn't list it, take it from the most recent release that does. To switch from that APK to Google Play, uninstall it first. |
 
 Streamyfin connects to **Jellyfin 10.10 or later**. Sign in with a Jellyfin user that can see the libraries you want to watch.
 
@@ -126,7 +126,7 @@ Streamyfin connects to **Jellyfin 10.10 or later**. Sign in with a Jellyfin user
 <summary><b>🧪 Beta builds</b></summary>
 <br>
 
-The beta is for Member tier supporters (or higher) on [Patreon](https://www.patreon.com/streamyfin). Subscribing opens the beta releases channel on Discord, where the Android and iOS beta builds are shared. TestFlight access isn't automatic: send a direct message to Cagemaster on Discord with the email address of your Apple Account, and you're added by hand. People who contribute code to Streamyfin get beta access without subscribing.
+The public beta on Google Play, for Android TV and Android phones, is open to everyone: see Install above. The beta builds on Discord and TestFlight are for Member tier supporters (or higher) on [Patreon](https://www.patreon.com/streamyfin). Subscribing opens the beta releases channel on Discord, where the Android and iOS beta builds are shared. TestFlight access isn't automatic: send a direct message to Cagemaster on Discord with the email address of your Apple Account, and you're added by hand. People who contribute code to Streamyfin get beta access without subscribing.
 
 </details>
 
