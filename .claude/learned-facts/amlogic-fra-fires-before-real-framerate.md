@@ -50,3 +50,37 @@ The session now logs the three outcomes — "config carries no content frame
 rate", "no mode for X fps; supported […]", and the applied mode — and
 `ExoPlayerEngine` logs `Video input format: … frameRate=` so the codec's
 configured rate is visible in the same capture.
+
+## The attribute is applied asynchronously: load only once the mode is on
+
+Measured 2026-01-02 on the same box (direct play, 4K HEVC HDR10+, E-AC3
+passthrough, native chrome). The attribute was set and `engine.load` called
+**3 ms later**, while `RefreshRateSelector` only applied the policy ~210 ms in
+(`RefreshRateSelector: policy changed … defaultModeId=8`). The HDMI link then
+renegotiates, and the decoder and the audio output were created inside it:
+
+- `avmute_store 1` … `-1` (the screen flash), HDCP stopped and restarted,
+  `hdcp_tx 1.4 authenticate fail, 8s timeout` at +8.9 s, with
+  `hdmi_authenticated` reading `0` the whole session.
+- `AudioFlinger: openOutput … E_AC3 … COMPRESS_OFFLOAD` **1.6 s** after the
+  load, MS12 up at 2.3 s, first video frame at 1.95 s.
+
+With `matchRefreshRate` off there is no mode change, no HDCP traffic at all,
+and the raw E-AC3 output opens **0.11 s** after the decoder is allocated. So
+the stream was loading on the mode the display was leaving, and the decoder
+and the HDMI audio output were built while the link was being renegotiated —
+the only window on this box where the video and audio paths are torn down
+independently, and the shape of the A/V desync a skip landing in it showed
+(that desync itself was never caught in a capture; this is the ordering, not
+a reproduction of the offset).
+
+`NativePlayerSession.startStream` now waits for `Display.getMode().modeId` to
+report the mode it asked for, bounded by `DISPLAY_SETTLE_TIMEOUT_MS` (1.5 s)
+so a refused or slow switch never holds playback; a newer stream or a
+dismissal bumps `loadGeneration` and cancels the wait. The signal is the
+framework's apply, **not** the vendor's HDMI TX renegotiation, which is kernel
+state the public API does not expose. `DisplayModeSettle` holds the decision
+so it is unit-testable, and
+`NativePlayerSessionDisplayModeTest` pins the ordering (it fails on the code
+before this change).
+

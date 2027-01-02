@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -54,6 +55,7 @@ import expo.modules.mpvplayer.nativeplayer.engine.ExoPlayerEngine
 import expo.modules.mpvplayer.nativeplayer.engine.NativeEngineKind
 import expo.modules.mpvplayer.nativeplayer.engine.PlayerEngine
 import expo.modules.mpvplayer.nativeplayer.engine.RenderingEngine
+import expo.modules.mpvplayer.nativeplayer.engine.VideoLoadConfig
 import expo.modules.mpvplayer.nativeplayer.ui.PlayerScreen
 import expo.modules.mpvplayer.nativeplayer.ui.PlayerTheme
 import expo.modules.mpvplayer.nativeplayer.ui.tv.TvPlayerScreen
@@ -68,6 +70,11 @@ class NativePlayerSession(
 
     companion object {
         private const val TAG = "NativePlayerSession"
+
+        // How long a stream waits for the display mode it asked for before loading anyway: the window manager applies
+        // it a few frames in (~210 ms measured on an Amlogic box), and a switch that is refused never arrives at all.
+        private const val DISPLAY_SETTLE_TIMEOUT_MS = 1_500L
+        private const val DISPLAY_SETTLE_POLL_MS = 16L
         // Grace window after onActivityResumed before running resume recovery,
         // so surfaceCreated has fired and the holder has a valid surface. Same
         // value as MpvPlayerView's TV recovery delay.
@@ -134,6 +141,10 @@ class NativePlayerSession(
     // window attribute that was there before, so dismiss hands the display
     // back to the system instead of leaving playback's rate pinned.
     private var originalPreferredDisplayModeId: Int? = null
+
+    // A load waiting for the display mode to apply belongs to one startStream: a newer stream, or a dismissal, bumps
+    // this so the wait it left behind cannot hand over a stream nobody asked for.
+    private var loadGeneration = 0L
 
     /** The play state the PiP window's buttons were last built for. */
     private var pipActionsPlaying: Boolean? = null
@@ -836,7 +847,7 @@ class NativePlayerSession(
         // Before the engine loads, so the mode settles while the stream
         // buffers instead of after the first juddered frames.
         val contentFrameRate = loadConfig.contentFrameRate
-        if (contentFrameRate == null) {
+        val requestedModeId = if (contentFrameRate == null) {
             // Setting off, or the PlaybackInfo response carried no
             // RealFrameRate for the video stream — one line, because this is
             // the silent exit the refresh-rate feature loses to. The window
@@ -844,10 +855,19 @@ class NativePlayerSession(
             // hand the display back to the system.
             Log.i(TAG, "Refresh-rate match: config carries no content frame rate")
             restoreDisplayMode()
+            null
         } else {
             matchContentFrameRate(contentFrameRate)
         }
 
+        // The window applies a mode it was asked for a few frames later, and the load is what builds the video decoder
+        // and the HDMI audio output: hand the stream over once the display reports the mode it plays on.
+        val generation = ++loadGeneration
+        awaitDisplayMode(requestedModeId, generation) { loadStream(config, loadConfig) }
+    }
+
+    /** What [startStream] does once the display is on the mode the stream plays on. */
+    private fun loadStream(config: PlayerPresentConfigRecord, loadConfig: VideoLoadConfig) {
         // A new stream draws on the surface it opens on: the recovery due after a return would load it again at once,
         // and mpv could fail to open it. Not the same stream: ExoPlayer skips that load, and still needs the recovery.
         if (loadConfig.url != lastLoadedUrl) mainHandler.removeCallbacks(recoverResumeRunnable)
@@ -899,6 +919,43 @@ class NativePlayerSession(
     }
 
     /**
+     * Runs [onSettled] once the display reports [modeId], or at the timeout when it never does; nothing to wait for
+     * runs it at once.
+     */
+    private fun awaitDisplayMode(modeId: Int?, generation: Long, onSettled: () -> Unit) {
+        if (modeId == null) {
+            onSettled()
+            return
+        }
+        val settle = DisplayModeSettle(modeId, DISPLAY_SETTLE_TIMEOUT_MS)
+        val started = SystemClock.elapsedRealtime()
+        val poll = object : Runnable {
+            override fun run() {
+                // A newer stream, or a dismissal, owns the player now.
+                if (generation != loadGeneration) return
+                val elapsed = SystemClock.elapsedRealtime() - started
+                val display = hostActivity?.windowManager?.defaultDisplay
+                when (settle.state(display?.mode?.modeId, elapsed)) {
+                    DisplayModeSettle.State.SETTLED -> {
+                        Log.i(TAG, "Refresh-rate match: mode $modeId applied after $elapsed ms")
+                        onSettled()
+                    }
+                    DisplayModeSettle.State.GAVE_UP -> {
+                        Log.w(
+                            TAG,
+                            "Refresh-rate match: display still on mode " + display?.mode?.modeId +
+                                " after $elapsed ms, loading anyway",
+                        )
+                        onSettled()
+                    }
+                    DisplayModeSettle.State.WAITING -> mainHandler.postDelayed(this, DISPLAY_SETTLE_POLL_MS)
+                }
+            }
+        }
+        poll.run()
+    }
+
+    /**
      * Switch the window to the display mode matching the content's frame
      * rate. MKV direct play never gives the platform a frame rate, so the
      * codec starts on its default and the vendor's HDMI frame-rate adaptation
@@ -908,24 +965,27 @@ class NativePlayerSession(
      * boxes: Surface.setFrameRate() only drives seamless switches, and TV
      * panels switch non-seamlessly. No qualifying mode restores the session's
      * original preference; the best match already active is a no-op.
+     *
+     * Returns the mode the window was switched to, or null when it was left alone: [startStream] waits for that mode
+     * to be applied before it hands the stream over.
      */
-    private fun matchContentFrameRate(contentFrameRate: Double) {
+    private fun matchContentFrameRate(contentFrameRate: Double): Int? {
         val activity = hostActivity ?: run {
             Log.i(TAG, "Refresh-rate match: no host activity, display left as it is")
-            return
+            return null
         }
         // The setting's contract is Android TV only — enforce it where it
         // acts, not just in the settings UI.
         if (!DeviceKind.isTelevision(activity)) {
             Log.i(TAG, "Refresh-rate match: not a TV, display left as it is")
-            return
+            return null
         }
         try {
             // The display the window is on: preferredDisplayModeId must be
             // one of that display's supported modes.
             val display = activity.windowManager.defaultDisplay ?: run {
                 Log.i(TAG, "Refresh-rate match: the window has no display yet")
-                return
+                return null
             }
             val current = display.mode
             val candidate = RefreshRateMatcher.pickMode(display, contentFrameRate)
@@ -947,7 +1007,7 @@ class NativePlayerSession(
                         },
                 )
                 restoreDisplayMode()
-                return
+                return null
             }
             if (candidate.modeId == current.modeId) {
                 Log.i(
@@ -955,7 +1015,7 @@ class NativePlayerSession(
                     "Refresh-rate match: active mode " + current.modeId + "@" +
                         current.refreshRate + "Hz already suits " + contentFrameRate + " fps",
                 )
-                return
+                return null
             }
             val attributes = activity.window.attributes
             if (originalPreferredDisplayModeId == null) {
@@ -968,10 +1028,12 @@ class NativePlayerSession(
                 "Matched display mode " + candidate.modeId + " (" + candidate.refreshRate +
                     " Hz) to " + contentFrameRate + " fps"
             )
+            return candidate.modeId
         } catch (e: Exception) {
             // A refused mode switch must never take playback down with it.
             Log.w(TAG, "Display mode match failed", e)
         }
+        return null
     }
 
     private fun restoreDisplayMode() {
@@ -1114,6 +1176,8 @@ class NativePlayerSession(
         }
 
         runOnMain {
+            // A load still waiting for the display must not open a stream into a player that is closing.
+            loadGeneration++
             val activity = hostActivity
             viewModel.willTeardown()
             // The sheet the player opened goes with it: left over the app, its hand-off would reach a closed player.
