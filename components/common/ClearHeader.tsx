@@ -145,7 +145,7 @@ const styles = StyleSheet.create({
   title: {
     color: Colors.foreground,
     fontSize: 22,
-    lineHeight: HEADER_FILL.height,
+    lineHeight: HEADER_FILL.size,
   },
   shade: { position: "absolute", top: 0, left: 0, right: 0 },
 });

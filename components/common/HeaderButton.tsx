@@ -64,11 +64,7 @@ const HEADER_BUTTON_GAP = 16;
 const HEADER_HIT_SLOP = 10;
 
 /** Grows a fill to the touch target around it, which ends where the next one's starts. */
-const filledHitSlop = (width: number) => {
-  const beside = (HEADER_TOUCH_TARGET - width) / 2;
-  const above = (HEADER_TOUCH_TARGET - HEADER_FILL.height) / 2;
-  return { left: beside, right: beside, top: above, bottom: above };
-};
+const FILL_HIT_SLOP = (HEADER_TOUCH_TARGET - HEADER_FILL.size) / 2;
 
 /**
  * The fill behind a header button on Android, as large as the button: its
@@ -87,16 +83,12 @@ export const headerFill = ({
 } = {}): ViewStyle | null =>
   Platform.OS === "android" && !Platform.isTV
     ? {
-        height: HEADER_FILL.height,
+        height: HEADER_FILL.size,
         // No slop beside a word, so a short one is as wide as the target.
-        minWidth: text
-          ? HEADER_TOUCH_TARGET
-          : leading
-            ? HEADER_FILL.leadingWidth
-            : HEADER_FILL.width,
+        minWidth: text ? HEADER_TOUCH_TARGET : HEADER_FILL.size,
         paddingHorizontal: text ? HEADER_FILL.textInset : 0,
         marginRight: leading ? HEADER_FILL.titleGap : 0,
-        borderRadius: HEADER_FILL.height / 2,
+        borderRadius: HEADER_FILL.size / 2,
         backgroundColor: Colors.surfaceRaised,
         alignItems: "center",
         justifyContent: "center",
@@ -108,19 +100,17 @@ export const headerFill = ({
  * fill. Undefined where the system draws the header's buttons.
  */
 export const headerPress = ({
-  leading = false,
   text = false,
 } = {}): Pick<PressableProps, "hitSlop" | "android_ripple"> | undefined =>
   headerFill()
     ? {
-        hitSlop: filledHitSlop(
+        hitSlop: {
           // A word's fill is at least as wide as the target by itself.
-          text
-            ? HEADER_TOUCH_TARGET
-            : leading
-              ? HEADER_FILL.leadingWidth
-              : HEADER_FILL.width,
-        ),
+          left: text ? 0 : FILL_HIT_SLOP,
+          right: text ? 0 : FILL_HIT_SLOP,
+          top: FILL_HIT_SLOP,
+          bottom: FILL_HIT_SLOP,
+        },
         // On the fill, which gives it its shape: in the foreground it would be square.
         android_ripple: {
           color: withAlpha(Colors.white, HEADER_RIPPLE_ALPHA),
@@ -143,8 +133,8 @@ export const HeaderGlyph: React.FC<PropsWithChildren> = ({ children }) => (
 
 export interface HeaderButtonProps extends Omit<PressableProps, "style"> {
   /**
-   * `"left"` is round on Android, with the gap before the title. Defaults to
-   * `"right"`. The same on iOS.
+   * `"left"` has the gap before the title on Android. Defaults to `"right"`.
+   * The same on iOS.
    */
   placement?: "left" | "right";
   /**
@@ -171,10 +161,7 @@ export const HeaderButton: React.FC<PropsWithChildren<HeaderButtonProps>> = ({
 }) => (
   <Pressable
     hitSlop={HEADER_HIT_SLOP}
-    {...headerPress({
-      leading: placement === "left",
-      text: variant === "text",
-    })}
+    {...headerPress({ text: variant === "text" })}
     style={[
       {
         height: HEADER_ICON_SIZE,

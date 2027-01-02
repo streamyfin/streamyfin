@@ -84,8 +84,8 @@ test("the back button has its fill, and only where there is a page to go back to
   await act(async () => router.push("/movies" as never));
   const back = screen.getByLabelText("common.back");
   expect(StyleSheet.flatten(back.props.style)).toMatchObject({
-    height: HEADER_FILL.height,
-    minWidth: HEADER_FILL.leadingWidth,
+    height: HEADER_FILL.size,
+    minWidth: HEADER_FILL.size,
   });
 });
 

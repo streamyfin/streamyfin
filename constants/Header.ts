@@ -14,14 +14,12 @@ export const HEADER_ROW_HEIGHT = 64;
 
 /**
  * The fill behind each header button on Android, in layout points: Material's
- * narrow icon button, and the round one for what goes back or leads.
+ * round icon button, for every one of them. A button with a word in it grows.
  */
 export const HEADER_FILL = {
-  height: 40,
-  width: 32,
-  leadingWidth: 40,
-  /** Leaves each narrow button a touch target of 48. */
-  gap: 16,
+  size: 40,
+  /** Leaves each button a touch target of 48. */
+  gap: 8,
   /** At each end of a button with a word in it. */
   textInset: 12,
   /** From the leading button to the title. */

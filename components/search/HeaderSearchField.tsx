@@ -85,12 +85,12 @@ export const HeaderSearchField: React.FC<Props> = ({ ref, onChangeText }) => {
 
 const styles = StyleSheet.create({
   field: {
-    height: HEADER_FILL.height,
+    height: HEADER_FILL.size,
     paddingHorizontal: HEADER_FILL.textInset,
     gap: 8,
     flexDirection: "row",
     alignItems: "center",
-    borderRadius: HEADER_FILL.height / 2,
+    borderRadius: HEADER_FILL.size / 2,
     backgroundColor: Colors.surfaceRaised,
   },
   wideWindow: {

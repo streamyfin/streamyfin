@@ -17,14 +17,23 @@ const slop = (kind?: Parameters<typeof headerPress>[0]) => {
 afterEach(() => jest.restoreAllMocks());
 
 // Material's least touch target. The fills are smaller, the slop makes it up.
-test.each([
-  ["narrow", {}, HEADER_FILL.width],
-  ["leading", { leading: true }, HEADER_FILL.leadingWidth],
-])("gives a %s Android button its touch target", (_, kind, width) => {
+test("gives an Android button its touch target", () => {
   onPlatform("android");
-  const { left, right, top, bottom } = slop(kind);
-  expect(left + width + right).toBe(HEADER_TOUCH_TARGET);
-  expect(top + HEADER_FILL.height + bottom).toBe(HEADER_TOUCH_TARGET);
+  const { left, right, top, bottom } = slop();
+  expect(left + HEADER_FILL.size + right).toBe(HEADER_TOUCH_TARGET);
+  expect(top + HEADER_FILL.size + bottom).toBe(HEADER_TOUCH_TARGET);
+});
+
+test.each([
+  ["first", { leading: true }],
+  ["last", {}],
+])("draws the header's %s button as a full circle", (_, kind) => {
+  onPlatform("android");
+  expect(headerFill(kind)).toMatchObject({
+    height: HEADER_FILL.size,
+    minWidth: HEADER_FILL.size,
+    borderRadius: HEADER_FILL.size / 2,
+  });
 });
 
 // The downloads page shows "..." there until it knows their size.
