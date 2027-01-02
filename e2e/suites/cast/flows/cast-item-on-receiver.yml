@@ -9,17 +9,17 @@ appId: com.fredrikburmester.streamyfin
 - extendedWaitUntil:
     visible: "Home"
     timeout: 60000
-# The search tab by position: its header search bar is collapsed after a launch, the magnifier expands it.
+# The search tab by position.
 - tapOn:
     point: "30%,93%"
 - tapOn:
-    text: "Navigate up"
+    text: "Back"
     optional: true
 - extendedWaitUntil:
     visible: "Discover"
     timeout: 30000
 - tapOn:
-    point: "93%,6%"
+    id: "search-field"
 - inputText: ${ITEM_NAME}
 - pressKey: Enter
 - extendedWaitUntil:

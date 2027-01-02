@@ -11,6 +11,7 @@ import {
   useAudiobookLibrary,
   useAudiobookProgressMap,
 } from "@/hooks/useAudiobookLibrary";
+import { useClearHeader } from "@/hooks/useClearHeader";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useAdjustedListBottomInset } from "@/hooks/useSafeAreaInsets";
 import { booksByAuthor } from "@/utils/audiobooks/listing";
@@ -48,6 +49,7 @@ export default function AudiobookAuthorScreen() {
     !libraryId && (fromBook.isError || (!!bookId && fromBook.isSuccess));
   const { t, i18n } = useTranslation();
   const bottomInset = useAdjustedListBottomInset();
+  const header = useClearHeader();
   const navigation = useNavigation();
   const { width: windowWidth } = usePageDimensions();
   const library = useAudiobookLibrary(libraryId);
@@ -91,9 +93,10 @@ export default function AudiobookAuthorScreen() {
       numColumns={columns}
       keyExtractor={(book) => book.id}
       contentInsetAdjustmentBehavior='automatic'
+      onScroll={header.onScroll}
       contentContainerStyle={{
         paddingHorizontal: GRID_PADDING - GRID_GAP / 2,
-        paddingTop: 12,
+        paddingTop: header.inset + 12,
         paddingBottom: bottomInset + 100,
       }}
       ListEmptyComponent={

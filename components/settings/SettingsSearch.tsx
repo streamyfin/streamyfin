@@ -8,6 +8,7 @@ import { type ComponentType, Fragment, memo } from "react";
 import { useTranslation } from "react-i18next";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import { Colors } from "@/constants/Colors";
+import { ClearHeaderContext } from "@/hooks/useClearHeader";
 import { useSettingsResults } from "@/hooks/useSettingsSearch";
 import type { PageResults } from "@/utils/settings/search";
 import type { PageId } from "@/utils/settings/types";
@@ -105,7 +106,10 @@ const ResultsOfPage = ({ page, entries }: PageResults) => {
   if (Page) {
     return (
       <FoundRowsContext.Provider value={entries}>
-        <Page />
+        {/* The header is the page's the results are on, not theirs. */}
+        <ClearHeaderContext.Provider value={null}>
+          <Page />
+        </ClearHeaderContext.Provider>
       </FoundRowsContext.Provider>
     );
   }

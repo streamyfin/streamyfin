@@ -2,14 +2,18 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, renderHook } from "@testing-library/react-native";
 import { createStore, Provider } from "jotai";
 import type { ReactNode } from "react";
-import { Colors } from "@/constants/Colors";
+import { Platform } from "react-native";
+import { HEADER_ROW_HEIGHT } from "@/constants/Header";
+import { ClearHeaderContext } from "@/hooks/useClearHeader";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { apiAtom } from "@/utils/atoms/api";
+import { scrolledPagesAtom } from "@/utils/atoms/scrolledPages";
 import { useCoverPage } from "./useCoverPage";
 
 const HEADER = 100;
 const TOP_HEIGHT = 400;
+const PAGE = "music/album-1";
 
 jest.mock("@/utils/atoms/api", () => {
   const { atom } = jest.requireActual("jotai");
@@ -41,7 +45,13 @@ const setup = async (item: BaseItemDto = album, cover?: BaseItemDto) => {
   store.set(apiAtom, makeApi());
   const hook = await renderHook(() => useCoverPage(item, cover), {
     wrapper: ({ children }: { children: ReactNode }) => (
-      <Provider store={store}>{children}</Provider>
+      <Provider store={store}>
+        <ClearHeaderContext.Provider
+          value={Platform.OS === "android" ? PAGE : null}
+        >
+          {children}
+        </ClearHeaderContext.Provider>
+      </Provider>
     ),
   });
   type Page = ReturnType<typeof useCoverPage>;
@@ -59,6 +69,7 @@ const setup = async (item: BaseItemDto = album, cover?: BaseItemDto) => {
   return {
     ...hook,
     scrollTo,
+    isScrolled: () => store.get(scrolledPagesAtom).has(PAGE),
     /** Scrolls an iPhone's list this far from where it rests under the header. */
     scrollBy: (distance: number) => scrollTo(distance - HEADER),
   };
@@ -80,23 +91,23 @@ describe("useCoverPage", () => {
     expect(result.current.headerOptions.title).toBe("Golden Hour");
   });
 
-  // iOS blurs the cover under the clock and the buttons, Android has no such blur.
-  test.each([
-    ["ios", "transparent", -HEADER],
-    ["android", Colors.black, 0],
-  ] as const)(
-    "on %s the header turns %s over the cover",
-    async (OS, color, rest) => {
-      stubReactNative({ OS });
-      const { result, scrollTo } = await setup();
-      const header = () => result.current.headerOptions.headerStyle;
-      await scrollTo(rest);
-      expect(header().backgroundColor).toBe("transparent");
+  // iOS blurs the cover under the clock and the buttons. Android has no such
+  // blur, so the name stays out and the clock gets its shade.
+  test("on Android the header stays clear and nameless, and hears of the scroll", async () => {
+    stubReactNative({ OS: "android" });
+    const { result, scrollTo, isScrolled } = await setup();
+    expect(result.current.topProps.paddingTop).toBe(50 + HEADER_ROW_HEIGHT);
+    await scrollTo(0);
+    expect(isScrolled()).toBe(false);
 
-      await scrollTo(rest + 40);
-      expect(header().backgroundColor).toBe(color);
-    },
-  );
+    await scrollTo(TOP_HEIGHT + 1);
+    expect(isScrolled()).toBe(true);
+    expect(result.current.headerOptions).toMatchObject({
+      title: "",
+      headerTransparent: true,
+      headerStyle: { backgroundColor: "transparent" },
+    });
+  });
 
   test("takes the picture and its color from another item, the name never", async () => {
     const { result } = await setup({ Id: "artist", Name: "Mira Sol" }, album);

@@ -21,7 +21,7 @@ import {
 } from "react-native";
 import { Button } from "@/components/Button";
 import { HeaderButton } from "@/components/common/HeaderButton";
-import { HeaderIcon } from "@/components/common/HeaderIcon";
+import { HEADER_ON_TINT, HeaderIcon } from "@/components/common/HeaderIcon";
 import { Text } from "@/components/common/Text";
 import { HomeHeroCarousel } from "@/components/home/HomeHeroCarousel";
 import { InfiniteScrollingCollectionList } from "@/components/home/InfiniteScrollingCollectionList";
@@ -29,9 +29,9 @@ import { StreamystatsPromotedWatchlists } from "@/components/home/StreamystatsPr
 import { StreamystatsRecommendations } from "@/components/home/StreamystatsRecommendations";
 import { Loader } from "@/components/Loader";
 import { MediaListSection } from "@/components/medialists/MediaListSection";
-import { Colors } from "@/constants/Colors";
 import { UPCOMING_HOME_PAGE_SIZE } from "@/constants/Upcoming";
 import useRouter from "@/hooks/useAppRouter";
+import { useClearHeader } from "@/hooks/useClearHeader";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
 import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
 import { useRemapHiddenLibraries } from "@/hooks/useRemapHiddenLibraries";
@@ -165,7 +165,7 @@ const HomeMobile = () => {
         >
           <HeaderIcon
             name='downloads'
-            tintColor={hasDownloads ? Colors.primary : "white"}
+            tintColor={hasDownloads ? HEADER_ON_TINT : "white"}
           />
         </HeaderButton>
       ),
@@ -218,6 +218,10 @@ const HomeMobile = () => {
   useRemapHiddenLibraries(data, user?.Id);
   // A refresh that fails keeps the libraries it had, and the home with them.
   const e1 = isError && !data;
+  // What a lost connection or a failed load shows instead does not scroll.
+  const header = useClearHeader({
+    hasList: isConnected && serverConnected === true && !e1 && !l1,
+  });
   const failedMessage = useRequestFailedMessage(error);
 
   const latestMediaLibraries = useMemo(() => {
@@ -596,10 +600,12 @@ const HomeMobile = () => {
       ref={scrollRef}
       nestedScrollEnabled
       contentInsetAdjustmentBehavior='automatic'
+      onScroll={header.onScroll}
       refreshControl={
         <RefreshControl
           refreshing={loading}
           onRefresh={refetch}
+          progressViewOffset={header.refreshOffset}
           tintColor='white'
           colors={["white"]}
         />
@@ -612,7 +618,9 @@ const HomeMobile = () => {
     >
       <View
         className='flex flex-col space-y-4'
-        style={{ paddingTop: Platform.OS === "android" ? 10 : 0 }}
+        style={{
+          paddingTop: Platform.OS === "android" ? header.inset + 10 : 0,
+        }}
       >
         <HomeHeroCarousel />
         {sections.map((section, index) => {

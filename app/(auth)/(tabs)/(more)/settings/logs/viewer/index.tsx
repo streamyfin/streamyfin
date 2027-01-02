@@ -19,6 +19,7 @@ import { Text } from "@/components/common/Text";
 import { FilterButton } from "@/components/filters/FilterButton";
 import { Loader } from "@/components/Loader";
 import { Colors } from "@/constants/Colors";
+import { useClearHeader } from "@/hooks/useClearHeader";
 import { useAdjustedListBottomInset } from "@/hooks/useSafeAreaInsets";
 import { type LogLevel, useLog, writeErrorLog } from "@/utils/log";
 
@@ -60,6 +61,7 @@ export default function Page() {
   const _orderId = useId();
   const _levelsId = useId();
   const bottomInset = useAdjustedListBottomInset();
+  const header = useClearHeader();
 
   const filteredLogs = useMemo(
     () =>
@@ -136,12 +138,19 @@ export default function Page() {
       // transparent header (no manual header-height math). The filter bar is a
       // sticky header so it stays pinned just under the header while logs scroll.
       contentInsetAdjustmentBehavior='automatic'
+      onScroll={header.onScroll}
       stickyHeaderIndices={[0]}
       contentContainerStyle={{ paddingBottom: bottomInset }}
     >
       <View
-        className='flex flex-row justify-end py-2 px-4 bg-black'
-        style={{ gap: CHIP_GAP }}
+        pointerEvents='box-none'
+        className={`flex flex-row justify-end py-2 px-4 ${header.inset ? "" : "bg-black"}`}
+        // On Android the chips stay below the clear header, and the logs pass
+        // behind both.
+        style={{
+          gap: CHIP_GAP,
+          ...(header.inset ? { paddingTop: header.inset + 8 } : null),
+        }}
       >
         <FilterButton
           id={orderFilterId}

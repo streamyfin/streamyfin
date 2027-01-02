@@ -8,6 +8,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { Platform, ScrollView, StyleSheet, View } from "react-native";
 import { SETTINGS_GROUP_GAP } from "@/constants/Settings";
+import { useClearHeader } from "@/hooks/useClearHeader";
 import { KeyboardRoomContext, useKeyboardRoom } from "@/hooks/useKeyboardRoom";
 import { useMediaPreferences } from "@/hooks/useMediaPreferences";
 import type { ResetWriters } from "@/hooks/useResetSettings";
@@ -191,6 +192,7 @@ const PageBody = ({
 }: PageProps & { readonly profile: Profile }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const header = useClearHeader();
   const bottomInset = useAdjustedListBottomInset();
   const { scrollRef, onScroll, room, keyboardPadding } = useKeyboardRoom(
     insets.bottom - bottomInset,
@@ -294,14 +296,17 @@ const PageBody = ({
     <KeyboardRoomContext.Provider value={room}>
       <ScrollView
         ref={scrollRef}
-        onScroll={onScroll}
+        onScroll={(event) => {
+          onScroll(event);
+          header.onScroll?.(event);
+        }}
         scrollEventThrottle={16}
         contentInsetAdjustmentBehavior='automatic'
         contentContainerStyle={{
           paddingLeft: insets.left + 16,
           paddingRight: insets.right + 16,
           paddingBottom: bottomInset + 16 + keyboardPadding,
-          paddingTop: Platform.OS === "android" ? 10 : 0,
+          paddingTop: Platform.OS === "android" ? header.inset + 10 : 0,
           gap: SETTINGS_GROUP_GAP,
         }}
       >

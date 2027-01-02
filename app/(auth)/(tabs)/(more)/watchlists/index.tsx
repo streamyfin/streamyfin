@@ -10,6 +10,7 @@ import { Loader } from "@/components/Loader";
 import { watchlistTypeLabel } from "@/components/watchlists/watchlistOptions";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
+import { useClearHeader } from "@/hooks/useClearHeader";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import {
   useStreamystatsEnabled,
@@ -175,6 +176,7 @@ export default function WatchlistsScreen() {
   const { t } = useTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const header = useClearHeader();
   const user = useAtomValue(userAtom);
   const streamystatsEnabled = useStreamystatsEnabled();
   const {
@@ -282,14 +284,19 @@ export default function WatchlistsScreen() {
     <FlashList
       data={sections}
       contentInsetAdjustmentBehavior='automatic'
+      onScroll={header.onScroll}
       contentContainerStyle={{
-        paddingTop: Platform.OS === "android" ? 10 : 0,
+        paddingTop: Platform.OS === "android" ? header.inset + 10 : 0,
         paddingBottom: 100,
         paddingLeft: insets.left,
         paddingRight: insets.right,
       }}
       refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={handleRefresh}
+          progressViewOffset={header.refreshOffset}
+        />
       }
       renderItem={({ item }) => {
         if (item.type === "header") {

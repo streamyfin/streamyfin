@@ -10,7 +10,9 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { LegacyPressable } from "react-native-gesture-handler";
 import { FixedOrderMenu } from "@/components/common/FixedOrderMenu";
+import { headerFill, headerPress } from "@/components/common/HeaderButton";
 import { InertSwitch } from "@/components/common/SettingSwitch";
 import { SheetScrollView } from "@/components/common/SheetContent";
 import { Text } from "@/components/common/Text";
@@ -69,6 +71,8 @@ export type OptionGroup = {
 
 interface PlatformDropdownProps {
   trigger?: React.ReactNode;
+  /** The trigger is a `HeaderGlyph`: on Android it gets the fill and press of the buttons beside it. */
+  isHeaderTrigger?: boolean;
   /**
    * iOS: a SwiftUI view from @expo/ui to label the menu with, in place of the
    * trigger. A React Native trigger inside the Menu is hosted in a view whose
@@ -232,6 +236,7 @@ const BottomSheetContent: React.FC<{
 
 const PlatformDropdownComponent = ({
   trigger,
+  isHeaderTrigger = false,
   nativeLabel,
   title,
   groups,
@@ -440,19 +445,36 @@ const PlatformDropdownComponent = ({
     );
   };
 
+  const accessibility = {
+    accessibilityRole,
+    accessibilityLabel,
+    // Always an object once named: Android drops the whole description, label included, when it turns undefined.
+    accessibilityValue:
+      accessibilityLabel === undefined
+        ? undefined
+        : { text: accessibilityValue ?? "" },
+  };
+
+  if (isHeaderTrigger) {
+    return (
+      <LegacyPressable
+        onPress={handlePress}
+        disabled={isDisabled}
+        {...headerPress()}
+        {...accessibility}
+        style={headerFill()}
+      >
+        {trigger}
+      </LegacyPressable>
+    );
+  }
+
   return (
     <TouchableOpacity
       onPress={handlePress}
       activeOpacity={0.7}
       disabled={isDisabled}
-      accessibilityRole={accessibilityRole}
-      accessibilityLabel={accessibilityLabel}
-      // Always an object once named: Android drops the whole description, label included, when it turns undefined.
-      accessibilityValue={
-        accessibilityLabel === undefined
-          ? undefined
-          : { text: accessibilityValue ?? "" }
-      }
+      {...accessibility}
     >
       {trigger || <Text className='text-white'>{t("common.open_menu")}</Text>}
     </TouchableOpacity>
@@ -470,6 +492,7 @@ export const PlatformDropdown = React.memo(
       prevProps.disabled === nextProps.disabled &&
       prevProps.groups === nextProps.groups && // Reference equality (works because we memoize groups in caller)
       prevProps.trigger === nextProps.trigger && // Reference equality
+      prevProps.isHeaderTrigger === nextProps.isHeaderTrigger &&
       prevProps.accessibilityLabel === nextProps.accessibilityLabel &&
       prevProps.accessibilityValue === nextProps.accessibilityValue &&
       prevProps.accessibilityRole === nextProps.accessibilityRole &&

@@ -30,7 +30,10 @@ const mockNavigation = {
     mockHeaderRight = options.headerRight;
   },
 };
-jest.mock("expo-router", () => ({ useNavigation: () => mockNavigation }));
+jest.mock("expo-router", () => ({
+  useNavigation: () => mockNavigation,
+  useFocusEffect: () => {},
+}));
 jest.mock("expo-sharing", () => ({ shareAsync: jest.fn() }));
 jest.mock("@/components/filters/FilterButton", () => ({
   FilterButton: () => null,

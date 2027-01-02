@@ -8,8 +8,12 @@ import path from "node:path";
 // patch makes a stack refuse Menu while a screen opens above it, and has the
 // tab bar let that press go by, so that JavaScript closes the sheet.
 //
+// On Android, Material 1.14 paints the bar of a clear header grey once a page
+// with a RefreshControl scrolls, and it stays so. The patch turns that off. It
+// also lets the presses beside a header button's fill through to the button.
+//
 // This is native code, which Jest cannot run: the spec only says that the patch
-// is there, for tvOS alone. The patch is keyed to one version, so after a bump
+// is there, each for its platform. The patch is keyed to one version, so after a bump
 // the first test fails. Regenerate it with `bun patch react-native-screens`, or
 // delete it if upstream stops the pop on its own.
 
@@ -36,4 +40,29 @@ it("lets the navigation controller refuse Menu, on tvOS only", () => {
   expect(tvOnly[0]).toContain("shouldReceivePress:(UIPress *)press");
   expect(tvOnly[0]).toContain("self.presentedViewController.isBeingPresented");
   expect(tvOnly[0]).toContain("self.tabBarController.view.gestureRecognizers");
+});
+
+it("keeps Android's bar from taking a color of its own on scroll", () => {
+  const source = readFileSync(
+    path.join(
+      root,
+      "android/src/main/java/com/swmansion/rnscreens/ScreenStackFragment.kt",
+    ),
+    "utf8",
+  );
+  const bar = source.slice(source.indexOf("AppBarLayout(it)"));
+  expect(bar.slice(0, bar.indexOf("layoutParams"))).toContain(
+    "isLiftOnScroll = false",
+  );
+});
+
+it("lets a press beside an Android header button reach it", () => {
+  const source = readFileSync(
+    path.join(
+      root,
+      "android/src/main/java/com/swmansion/rnscreens/ScreenStackHeaderSubview.kt",
+    ),
+    "utf8",
+  );
+  expect(source).toContain("clipChildren = false");
 });

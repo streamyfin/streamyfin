@@ -27,6 +27,7 @@ import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import { getTVContentTop } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
+import { useClearHeader } from "@/hooks/useClearHeader";
 import { useOrientation } from "@/hooks/useOrientation";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -52,6 +53,7 @@ export default function WatchlistDetailScreen() {
   const { showItemActions } = useTVItemActionModal();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  const header = useClearHeader();
   const { watchlistId } = useLocalSearchParams<{ watchlistId: string }>();
   const user = useAtomValue(userAtom);
   const { width: windowWidth } = usePageDimensions();
@@ -91,7 +93,7 @@ export default function WatchlistDetailScreen() {
   // Set up header
   useEffect(() => {
     navigation.setOptions({
-      headerTitle: watchlist?.name || "",
+      title: watchlist?.name || "",
       headerRight: isOwner
         ? () => (
             <HeaderButtonGroup>
@@ -385,17 +387,23 @@ export default function WatchlistDetailScreen() {
         data={grid.data}
         numColumns={nrOfCols}
         contentInsetAdjustmentBehavior='automatic'
+        onScroll={header.onScroll}
         ListHeaderComponent={ListHeader}
         ListEmptyComponent={EmptyComponent}
         extraData={[orientation, nrOfCols]}
         keyExtractor={grid.keyExtractor}
         contentContainerStyle={{
+          paddingTop: header.inset,
           paddingBottom: 24,
           paddingLeft: insets.left,
           paddingRight: insets.right,
         }}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            progressViewOffset={header.refreshOffset}
+          />
         }
         renderItem={grid.renderItem}
         ItemSeparatorComponent={() => <View style={{ height: grid.rowGap }} />}

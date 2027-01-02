@@ -5,13 +5,16 @@ import { useEffect, useMemo, useRef } from "react";
 import { Platform, View } from "react-native";
 import { AddToFavorites } from "@/components/AddToFavorites";
 import { OutputButton } from "@/components/cast/OutputButton";
-import { HeaderButtonGroup } from "@/components/common/HeaderButton";
+import {
+  HeaderButtonGroup,
+  headerKeepsTwo,
+} from "@/components/common/HeaderButton";
 import { Image } from "@/components/common/ServerImage";
 import {
   ItemPageSkeleton,
   PlayRowSkeleton,
 } from "@/components/ItemPageSkeleton";
-import { ItemMoreMenu } from "@/components/item/ItemMoreMenu";
+import { ItemMoreMenu, ItemOverflowMenu } from "@/components/item/ItemMoreMenu";
 import { ParallaxScrollView } from "@/components/ParallaxPage";
 import { SimilarItems } from "@/components/SimilarItems";
 import { NextUp } from "@/components/series/NextUp";
@@ -24,6 +27,7 @@ import { SeriesPlayRow } from "@/components/series/SeriesPlayRow";
 import { TVSeriesPage } from "@/components/series/TVSeriesPage";
 import { useSeriesQueries } from "@/components/series/useSeriesQueries";
 import { LOGO_HEIGHT } from "@/constants/Images";
+import { useIsClockOnLight } from "@/hooks/useIsClockOnLight";
 import { useLeaveWhenGone } from "@/hooks/useLeaveWhenGone";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { usePictureTint } from "@/hooks/usePictureTint";
@@ -161,13 +165,15 @@ const page: React.FC = () => {
       return;
     }
 
+    const keepsTwo = headerKeepsTwo();
+    const Menu = keepsTwo ? ItemOverflowMenu : ItemMoreMenu;
     navigation.setOptions({
       headerRight: () =>
         !Platform.isTV && !isLoading && item ? (
           <HeaderButtonGroup>
             <OutputButton offline={isOffline} />
-            <AddToFavorites item={item} />
-            <ItemMoreMenu
+            {!keepsTwo && <AddToFavorites item={item} />}
+            <Menu
               item={item}
               // The trailer is there without episodes, a group is not.
               canSyncPlay={!!allEpisodes?.length}
@@ -185,6 +191,12 @@ const page: React.FC = () => {
     item,
     "backdrop",
     isOffline ? backdropUrl : null,
+  );
+  const { isClockOnLight, onDisplay } = useIsClockOnLight(
+    item,
+    "backdrop",
+    { width: windowWidth, height: headerHeight },
+    { enabled: !isOffline },
   );
 
   if (!item)
@@ -214,6 +226,7 @@ const page: React.FC = () => {
               source={{
                 uri: backdropUrl,
               }}
+              onDisplay={onDisplay}
               style={{
                 width: "100%",
                 height: "100%",
@@ -230,7 +243,7 @@ const page: React.FC = () => {
           )
         }
         tint={tint}
-        headerOverPicture
+        isClockOnLight={isClockOnLight}
       >
         <View
           className='flex flex-col'

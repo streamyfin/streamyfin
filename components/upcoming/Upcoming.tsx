@@ -6,6 +6,7 @@ import { CardPill } from "@/components/cards/CardPill";
 import { CardRow } from "@/components/cards/CardRow";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
+import { useClearHeader } from "@/hooks/useClearHeader";
 import { useEpisodeAirLabels } from "@/hooks/useEpisodeAirLabels";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useUpcomingEpisodes } from "@/hooks/useUpcomingEpisodes";
@@ -19,6 +20,7 @@ type Props = {
 export const Upcoming: React.FC<Props> = ({ parentId }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const header = useClearHeader();
   const { groups, isLoading, isError, isFetchingNextPage, loadMore } =
     useUpcomingEpisodes(parentId);
   const { dayLabel, timeLabel } = useEpisodeAirLabels();
@@ -50,8 +52,9 @@ export const Upcoming: React.FC<Props> = ({ parentId }) => {
       data={groups}
       keyExtractor={(group) => group.day}
       contentInsetAdjustmentBehavior='automatic'
+      onScroll={header.onScroll}
       contentContainerStyle={{
-        paddingTop: 16,
+        paddingTop: header.inset + 16,
         paddingBottom: 24,
         paddingLeft: insets.left,
         paddingRight: insets.right,

@@ -10,7 +10,8 @@ const DISABLED_TINT = "#737373";
 
 interface Props {
   onPlayAll: () => void;
-  onShuffle: () => void;
+  /** Without it there is no button: the page shuffles from its menu. */
+  onShuffle?: () => void;
   /** Nothing to queue, or a queue is already being fetched. */
   disabled: boolean;
   /** More header buttons, kept in the same group so the spacing stays even. */
@@ -37,14 +38,16 @@ export const LibraryPlayButtons: React.FC<Props> = ({
       >
         <HeaderIcon name='play' tintColor={tintColor} />
       </HeaderButton>
-      <HeaderButton
-        onPress={onShuffle}
-        disabled={disabled}
-        accessibilityRole='button'
-        accessibilityLabel={t("player.shuffle")}
-      >
-        <HeaderIcon name='shuffle' tintColor={tintColor} />
-      </HeaderButton>
+      {onShuffle && (
+        <HeaderButton
+          onPress={onShuffle}
+          disabled={disabled}
+          accessibilityRole='button'
+          accessibilityLabel={t("player.shuffle")}
+        >
+          <HeaderIcon name='shuffle' tintColor={tintColor} />
+        </HeaderButton>
+      )}
       {children}
     </HeaderButtonGroup>
   );

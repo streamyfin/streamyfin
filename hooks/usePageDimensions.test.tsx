@@ -64,6 +64,8 @@ const WINDOW_READERS = [
   "components/music/MiniPlayerTabContent.tsx",
   // A sheet's height.
   "components/music/PlaylistSortSheet.tsx",
+  // In Android's header, where nothing measures the page.
+  "components/search/HeaderSearchField.tsx",
   // Draws the subtitles at the player's size, which is the whole screen.
   "components/settings/SubtitlePreview.tsx",
   // Reads the text size alone.

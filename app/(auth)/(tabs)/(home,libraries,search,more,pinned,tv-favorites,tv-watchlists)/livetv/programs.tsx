@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Platform, ScrollView, View } from "react-native";
 import { ScrollingCollectionList } from "@/components/home/ScrollingCollectionList";
 import { TVLiveTVPage } from "@/components/livetv/TVLiveTVPage";
+import { useLiveTvTabsList } from "@/hooks/useLiveTvTabsList";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 
@@ -20,6 +21,7 @@ function MobileLiveTVPrograms() {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const insets = useSafeAreaInsets();
+  const tabs = useLiveTvTabsList();
 
   const { t } = useTranslation();
 
@@ -27,12 +29,13 @@ function MobileLiveTVPrograms() {
     <ScrollView
       nestedScrollEnabled
       contentInsetAdjustmentBehavior='automatic'
+      onScroll={tabs.onScroll}
       key={"home"}
       contentContainerStyle={{
         paddingLeft: insets.left,
         paddingRight: insets.right,
         paddingBottom: 16,
-        paddingTop: 8,
+        paddingTop: tabs.inset + 8,
       }}
     >
       <View className='flex flex-col space-y-2'>

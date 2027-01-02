@@ -34,6 +34,8 @@ import Animated, {
 import { Colors } from "@/constants/Colors";
 import { LOGO_HEIGHT } from "@/constants/Images";
 import { PICTURE_OVERLAP } from "@/constants/TintedPage";
+import { ClearHeaderContext, useHeaderScrolled } from "@/hooks/useClearHeader";
+import { useDarkClock } from "@/hooks/useDarkClock";
 import { useAdjustedListBottomInset } from "@/hooks/useSafeAreaInsets";
 import { withAlpha } from "@/utils/color";
 
@@ -65,8 +67,12 @@ interface Props extends ViewProps {
   episodePoster?: ReactElement;
   headerHeight?: number;
   onEndReached?: (() => void) | null | undefined;
-  /** Whether Android draws the picture under its header too, as iOS always does. */
-  headerOverPicture?: boolean;
+  /**
+   * Whether the picture is light behind Android's clock, which is white by
+   * itself, once the page's scroll has moved it up by `shift`. Without it the
+   * picture is a little darker there.
+   */
+  isClockOnLight?: (shift: number) => boolean;
   /** Colors the page fades to under its picture, on its way to black. */
   tint?: { top: string; bottom: string } | null;
 }
@@ -76,6 +82,14 @@ const TINT_HEIGHT = 620;
 const TINT_FADE_TOP = -170;
 const TINT_FADE_BOTTOM = 40;
 const TINT_FADE_MS = 250;
+
+/** How much of the page's scroll the picture stays behind by. */
+const PICTURE_LAG = 0.75;
+/** Steps the picture's move is told in, or every scroll event draws the page. */
+const CLOCK_SHIFT_STEP = 8;
+
+/** Of the picture of a page that can't tell how light it is: Seerr's. */
+const CLOCK_SHADE_ALPHA = 0.45;
 
 /** How far above the end of the picture the highest title starts: a logo. */
 const TITLE_RISE = 90;
@@ -87,7 +101,7 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
   headerHeight = PARALLAX_HEADER_HEIGHT,
   logo,
   onEndReached,
-  headerOverPicture = false,
+  isClockOnLight,
   tint,
   ...props
 }: Props) => {
@@ -118,25 +132,24 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
     );
     return () => cancelAnimationFrame(frame);
   }, [navigation]);
-  // iOS blurs what scrolls under the header by itself. Android does not, so its
-  // header turns black once the title gets there, as on the music pages.
+  // Android's clock is dark on a light picture, until the title gets there: what
+  // comes after it passes behind a shade instead.
   const [isTitleUnderHeader, setIsTitleUnderHeader] = useState(false);
-  const followsHeader =
-    headerOverPicture && Platform.OS === "android" && !Platform.isTV;
+  const followsHeader = useContext(ClearHeaderContext) !== null;
   const lastOffset = useRef(0);
   const titleOffset = headerHeight - TITLE_RISE - headerInset;
   // Turned, the phone moves the title without a scroll.
   useEffect(() => {
     setIsTitleUnderHeader(lastOffset.current > titleOffset);
   }, [titleOffset]);
-  useEffect(() => {
-    if (!followsHeader) return;
-    navigation?.setOptions({
-      headerStyle: {
-        backgroundColor: isTitleUnderHeader ? Colors.black : "transparent",
-      },
-    });
-  }, [navigation, followsHeader, isTitleUnderHeader]);
+  useHeaderScrolled(isTitleUnderHeader);
+  const [pictureShift, setPictureShift] = useState(0);
+  const isClockDark = useMemo(
+    () =>
+      followsHeader && !isTitleUnderHeader && !!isClockOnLight?.(pictureShift),
+    [followsHeader, isTitleUnderHeader, isClockOnLight, pictureShift],
+  );
+  useDarkClock(isClockDark);
   const scroll = useMemo(
     () => ({ offset: scrollOffset, view: scrollRef, origin: originRef }),
     [scrollOffset, scrollRef, originRef],
@@ -149,7 +162,7 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
           translateY: interpolate(
             scrollOffset.value + topInset,
             [-headerHeight, 0, headerHeight],
-            [-headerHeight / 2, 0, headerHeight * 0.75],
+            [-headerHeight / 2, 0, headerHeight * PICTURE_LAG],
           ),
         },
         {
@@ -162,6 +175,13 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
       ],
     };
   });
+
+  // The picture leaves under the clock: its shade stays.
+  const clockShadeStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: Math.max(0, scrollOffset.value) * (1 - PICTURE_LAG) },
+    ],
+  }));
 
   function isCloseToBottom({
     layoutMeasurement,
@@ -186,7 +206,13 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
           if (isCloseToBottom(e.nativeEvent)) onEndReached?.();
           if (!followsHeader) return;
           lastOffset.current = e.nativeEvent.contentOffset.y;
-          setIsTitleUnderHeader(lastOffset.current > titleOffset);
+          const isUnder = lastOffset.current > titleOffset;
+          setIsTitleUnderHeader(isUnder);
+          if (isUnder) return;
+          const shift = lastOffset.current * (1 - PICTURE_LAG);
+          setPictureShift(
+            Math.round(shift / CLOCK_SHIFT_STEP) * CLOCK_SHIFT_STEP,
+          );
         }}
       >
         <Animated.View ref={originRef} collapsable={false} />
@@ -213,6 +239,30 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
           ]}
         >
           {headerImage}
+          {followsHeader && !isClockOnLight && (
+            <Animated.View
+              testID='picture-clock-shade'
+              pointerEvents='none'
+              style={[
+                {
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: headerInset,
+                },
+                clockShadeStyle,
+              ]}
+            >
+              <LinearGradient
+                colors={[
+                  withAlpha(Colors.black, CLOCK_SHADE_ALPHA),
+                  withAlpha(Colors.black, 0),
+                ]}
+                style={StyleSheet.absoluteFill}
+              />
+            </Animated.View>
+          )}
         </Animated.View>
 
         <View

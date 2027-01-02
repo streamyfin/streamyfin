@@ -4,6 +4,7 @@ import { Platform, type ViewProps } from "react-native";
 // Gesture Handler 3 renamed its 2.x Pressable to LegacyPressable, whose
 // native press handling the responder claim below is written for.
 import { LegacyPressable as Pressable } from "react-native-gesture-handler";
+import { headerFill, headerPress } from "@/components/common/HeaderButton";
 import { useHaptic } from "@/hooks/useHaptic";
 
 interface Props extends ViewProps {
@@ -64,6 +65,9 @@ export const RoundButton: React.FC<PropsWithChildren<Props>> = ({
         onStartShouldSetResponder={claimResponder}
         hitSlop={isLarge ? LARGE_HIT_SLOP : undefined}
         className={`rounded-full ${buttonSize} flex items-center justify-center`}
+        // Android's header has a fill behind each of its buttons.
+        {...(isLarge ? headerPress() : undefined)}
+        style={isLarge ? headerFill() : undefined}
         {...(viewProps as any)}
       >
         {children}

@@ -1,6 +1,5 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { useQuery } from "@tanstack/react-query";
-import { File, Paths } from "expo-file-system";
 import { useAtomValue } from "jotai";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -11,7 +10,7 @@ import {
 } from "@/constants/TintedPage";
 import { apiAtom } from "@/utils/atoms/api";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
-import { downloadFile } from "@/utils/customHeaders/downloadFile";
+import { downloadBytes } from "@/utils/downloadBytes";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { pngLuminances } from "@/utils/pngLuminances";
 import {
@@ -26,22 +25,13 @@ const readLuminances = async (
   url: string,
   headers: Record<string, string> | undefined,
 ): Promise<number[] | null> => {
-  const copy = new File(
-    Paths.cache,
-    `logo-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+  const all = pngLuminances(await downloadBytes(url, headers));
+  if (!all?.length) return null;
+  all.sort((a, b) => a - b);
+  return Array.from(
+    { length: KEPT_LUMINANCES },
+    (_, at) => all[Math.floor((at * all.length) / KEPT_LUMINANCES)],
   );
-  try {
-    await downloadFile(url, copy, {}, headers);
-    const all = pngLuminances(await copy.bytes());
-    if (!all?.length) return null;
-    all.sort((a, b) => a - b);
-    return Array.from(
-      { length: KEPT_LUMINANCES },
-      (_, at) => all[Math.floor((at * all.length) / KEPT_LUMINANCES)],
-    );
-  } finally {
-    if (copy.exists) copy.delete();
-  }
 };
 
 /** Whether enough of a logo stands out from the page's color to be read. */

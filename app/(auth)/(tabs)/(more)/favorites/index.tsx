@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { Platform, RefreshControl, ScrollView, View } from "react-native";
 import { Favorites } from "@/components/home/Favorites";
 import { Favorites as TVFavorites } from "@/components/home/Favorites.tv";
+import { useClearHeader } from "@/hooks/useClearHeader";
 import { useInvalidatePlaybackProgressCache } from "@/hooks/useRevalidatePlaybackProgressCache";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 
@@ -16,6 +17,7 @@ export default function FavoritesPage() {
     setLoading(false);
   }, [invalidateCache]);
   const insets = useSafeAreaInsets();
+  const header = useClearHeader();
 
   if (Platform.isTV) {
     return <TVFavorites />;
@@ -25,8 +27,13 @@ export default function FavoritesPage() {
     <ScrollView
       nestedScrollEnabled
       contentInsetAdjustmentBehavior='automatic'
+      onScroll={header.onScroll}
       refreshControl={
-        <RefreshControl refreshing={loading} onRefresh={refetch} />
+        <RefreshControl
+          refreshing={loading}
+          onRefresh={refetch}
+          progressViewOffset={header.refreshOffset}
+        />
       }
       contentContainerStyle={{
         paddingLeft: insets.left,
@@ -34,7 +41,11 @@ export default function FavoritesPage() {
         paddingBottom: 16,
       }}
     >
-      <View style={{ paddingTop: Platform.OS === "android" ? 10 : 0 }}>
+      <View
+        style={{
+          paddingTop: Platform.OS === "android" ? header.inset + 10 : 0,
+        }}
+      >
         <Favorites />
       </View>
     </ScrollView>

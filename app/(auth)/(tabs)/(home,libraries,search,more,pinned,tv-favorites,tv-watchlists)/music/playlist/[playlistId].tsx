@@ -12,6 +12,7 @@ import { OutputButton } from "@/components/cast/OutputButton";
 import {
   HeaderButton,
   HeaderButtonGroup,
+  headerKeepsTwo,
 } from "@/components/common/HeaderButton";
 import { HeaderIcon } from "@/components/common/HeaderIcon";
 import { Text } from "@/components/common/Text";
@@ -101,7 +102,9 @@ export default function PlaylistDetailScreen() {
       headerRight: () => (
         <HeaderButtonGroup>
           {!Platform.isTV && <OutputButton />}
-          {!Platform.isTV && playlist && <AddToFavorites item={playlist} />}
+          {!Platform.isTV && !headerKeepsTwo() && playlist && (
+            <AddToFavorites item={playlist} />
+          )}
           <HeaderButton onPress={() => setPlaylistOptionsOpen(true)}>
             <HeaderIcon name='more' />
           </HeaderButton>
@@ -216,6 +219,7 @@ export default function PlaylistDetailScreen() {
             open={playlistOptionsOpen}
             setOpen={setPlaylistOptionsOpen}
             playlist={playlist}
+            hasFavorite={headerKeepsTwo()}
           />
         </>
       }

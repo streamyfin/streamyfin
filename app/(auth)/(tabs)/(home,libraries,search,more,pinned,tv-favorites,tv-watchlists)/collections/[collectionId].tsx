@@ -32,6 +32,7 @@ import { ResetFiltersButton } from "@/components/filters/ResetFiltersButton";
 import { SortButton } from "@/components/filters/SortButton";
 import { Loader } from "@/components/Loader";
 import { GridRetry } from "@/components/library/GridRetry";
+import { useClearHeader } from "@/hooks/useClearHeader";
 import {
   useFilterScreenId,
   useLibraryFilters,
@@ -80,6 +81,7 @@ const page: React.FC = () => {
   const filterOptions = useQueryFilterOptions(collectionId);
   const serverVersion = useServerVersion();
   const navigation = useNavigation();
+  const header = useClearHeader();
   const { width: windowWidth } = usePageDimensions();
 
   const { t } = useTranslation();
@@ -481,6 +483,7 @@ const page: React.FC = () => {
           sortOrder,
         ]}
         contentInsetAdjustmentBehavior='automatic'
+        onScroll={header.onScroll}
         data={grid.data}
         renderItem={grid.renderItem}
         keyExtractor={grid.keyExtractor}
@@ -501,7 +504,7 @@ const page: React.FC = () => {
           ) : undefined
         }
         ListHeaderComponent={filterBar}
-        contentContainerStyle={{ paddingBottom: 24 }}
+        contentContainerStyle={{ paddingTop: header.inset, paddingBottom: 24 }}
         ItemSeparatorComponent={() => <View style={{ height: grid.rowGap }} />}
       />
       {grid.actionSheet}

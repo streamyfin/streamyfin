@@ -253,18 +253,28 @@ jest.mock("sonner-native", () => ({
 jest.mock("@/components/common/TouchableItemRouter", () => ({
   getItemNavigation: () => ({}),
 }));
+/** An Android header, with no room for a third button. */
+let mockKeepsTwo = false;
 jest.mock("@/components/common/HeaderButton", () => ({
   HeaderButton: () => null,
+  headerKeepsTwo: () => mockKeepsTwo,
 }));
 // A marker is enough: the sheet's own behaviour has its own tests.
 jest.mock("@/components/music/PlaylistOptionsSheet", () => ({
   PlaylistOptionsSheet: ({
     playlist,
+    onShuffle,
   }: {
     playlist: { Id?: string } | null;
+    onShuffle?: () => void;
   }) => {
     const { Text } = require("react-native");
-    return <Text>{`playlist-options:${playlist?.Id}`}</Text>;
+    return (
+      <>
+        <Text>{`playlist-options:${playlist?.Id}`}</Text>
+        {onShuffle && <Text>playlist-shuffle</Text>}
+      </>
+    );
   },
 }));
 // Sits in the filter bar, so its renders are the bar's. The real button is an
@@ -1198,6 +1208,20 @@ test("mounts the playlist options sheet behind a video playlist's More button", 
   expect(
     await screen.findByText(`playlist-options:${LIBRARY_ID}`),
   ).toBeTruthy();
+});
+
+test("shuffles a video playlist from its menu where the header keeps two buttons", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  const videos = [{ Id: "video-1", Name: "One" }];
+  await renderLibrary(LIBRARY_ID, videos, undefined, { Type: "Playlist" });
+  await screen.findByText(`playlist-options:${LIBRARY_ID}`);
+  expect(screen.queryByText("playlist-shuffle")).toBeNull();
+  await screen.unmount();
+
+  mockKeepsTwo = true;
+  await renderLibrary(LIBRARY_ID, videos, undefined, { Type: "Playlist" });
+  expect(await screen.findByText("playlist-shuffle")).toBeTruthy();
+  mockKeepsTwo = false;
 });
 
 /** The sort chip's words: what it is sorted by, and the direction if any. */

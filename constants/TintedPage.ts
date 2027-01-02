@@ -55,3 +55,12 @@ export const LOGO_SAMPLE_WIDTH = 100;
 
 /** How long the title waits to know whether the logo reads, before it shows it anyway. */
 export const LOGO_WAIT_MS = 1000;
+
+/** Physical pixels of the picture that what is behind the clock is read from. */
+export const CLOCK_SAMPLE_WIDTH = 100;
+
+/** The width at each end of the status bar that has something in it, in layout points. */
+export const CLOCK_WIDTH = 72;
+
+/** The luminance above which white is less than 3 to 1, and black is better. */
+export const CLOCK_LIGHT_LUMINANCE = 0.3;

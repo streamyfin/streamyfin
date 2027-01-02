@@ -3,9 +3,12 @@ import {
   HeaderHeightContext,
   NavigationContext,
 } from "expo-router/react-navigation";
-import { StyleSheet, Text, View } from "react-native";
-import { Colors } from "@/constants/Colors";
+import { createStore, Provider } from "jotai";
+import type { ReactNode } from "react";
+import { StatusBar, StyleSheet, Text, View } from "react-native";
+import { ClearHeaderContext } from "@/hooks/useClearHeader";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { scrolledPagesAtom } from "@/utils/atoms/scrolledPages";
 import { ParallaxScrollView } from "./ParallaxPage";
 
 jest.mock(
@@ -17,10 +20,16 @@ const HEADER = 116;
 const PICTURE = 350;
 const mockSetOptions = jest.fn();
 
+const navigation = {
+  setOptions: mockSetOptions,
+  isFocused: () => true,
+  addListener: () => () => {},
+};
+
 const page = (
   props: Partial<React.ComponentProps<typeof ParallaxScrollView>> = {},
 ) => (
-  <NavigationContext.Provider value={{ setOptions: mockSetOptions } as never}>
+  <NavigationContext.Provider value={navigation as never}>
     <HeaderHeightContext.Provider value={HEADER}>
       <ParallaxScrollView
         testID='page'
@@ -34,6 +43,23 @@ const page = (
   </NavigationContext.Provider>
 );
 const show = (props?: Parameters<typeof page>[0]) => render(page(props));
+
+const PAGE = "items/page-1";
+/** The same under Android's clear header, which reads whether it is scrolled. */
+const showOnAndroid = async (props?: Parameters<typeof page>[0]) => {
+  stubReactNative({ OS: "android" });
+  const store = createStore();
+  const view = await render(page(props), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <Provider store={store}>
+        <ClearHeaderContext.Provider value={PAGE}>
+          {children}
+        </ClearHeaderContext.Provider>
+      </Provider>
+    ),
+  });
+  return { ...view, isScrolled: () => store.get(scrolledPagesAtom).has(PAGE) };
+};
 const scrollTo = (y: number) =>
   fireEvent.scroll(screen.getByTestId("page").children[0] as never, {
     nativeEvent: {
@@ -42,9 +68,6 @@ const scrollTo = (y: number) =>
       layoutMeasurement: { width: 400, height: 800 },
     },
   });
-const header = (backgroundColor: string) => ({
-  headerStyle: { backgroundColor },
-});
 const pictureBox = () =>
   StyleSheet.flatten(screen.getByTestId("picture").parent?.props.style);
 
@@ -82,26 +105,71 @@ describe("ParallaxScrollView", () => {
     expect(scale).toBe(1);
   });
 
-  test("Android's header turns black once the title is under it", async () => {
-    stubReactNative({ OS: "android" });
-    await show({ headerOverPicture: true });
-    expect(mockSetOptions).toHaveBeenLastCalledWith(header("transparent"));
+  test("Android's header hears of the scroll once the title is under it", async () => {
+    const { isScrolled } = await showOnAndroid();
+    await scrollTo(100);
+    expect(isScrolled()).toBe(false);
     await scrollTo(PICTURE);
-    expect(mockSetOptions).toHaveBeenLastCalledWith(header(Colors.black));
+    expect(isScrolled()).toBe(true);
     await scrollTo(0);
-    expect(mockSetOptions).toHaveBeenLastCalledWith(header("transparent"));
+    expect(isScrolled()).toBe(false);
   });
 
   // The picture is shorter on a phone held sideways, so the title is higher up.
   test("Android's header follows the title when the phone is turned", async () => {
-    stubReactNative({ OS: "android" });
-    const { rerender } = await show({ headerOverPicture: true });
+    const { isScrolled, rerender } = await showOnAndroid();
     await scrollTo(100);
-    expect(mockSetOptions).toHaveBeenLastCalledWith(header("transparent"));
-    await rerender(page({ headerOverPicture: true, headerHeight: 230 }));
-    expect(mockSetOptions).toHaveBeenLastCalledWith(header(Colors.black));
-    await rerender(page({ headerOverPicture: true }));
-    expect(mockSetOptions).toHaveBeenLastCalledWith(header("transparent"));
+    expect(isScrolled()).toBe(false);
+    await rerender(page({ headerHeight: 230 }));
+    expect(isScrolled()).toBe(true);
+    await rerender(page());
+    expect(isScrolled()).toBe(false);
+  });
+
+  test("Android's clock is dark over a light picture, not on the shade after it", async () => {
+    const setBarStyle = jest
+      .spyOn(StatusBar, "setBarStyle")
+      .mockImplementation(() => {});
+    await showOnAndroid({ isClockOnLight: () => true });
+    expect(setBarStyle).toHaveBeenLastCalledWith("dark-content");
+    await scrollTo(PICTURE);
+    expect(setBarStyle).toHaveBeenLastCalledWith("light-content");
+    setBarStyle.mockRestore();
+  });
+
+  test("Android's clock follows the picture as the page scrolls", async () => {
+    const setBarStyle = jest
+      .spyOn(StatusBar, "setBarStyle")
+      .mockImplementation(() => {});
+    await showOnAndroid({ isClockOnLight: (shift) => shift < 20 });
+    expect(setBarStyle).toHaveBeenLastCalledWith("dark-content");
+    // The picture moves a quarter of the way.
+    await scrollTo(120);
+    expect(setBarStyle).toHaveBeenLastCalledWith("light-content");
+    await scrollTo(0);
+    expect(setBarStyle).toHaveBeenLastCalledWith("dark-content");
+    setBarStyle.mockRestore();
+  });
+
+  // A white clock on a picture nobody measured could be white on white.
+  test("Android darkens only a picture it can't tell the lightness of", async () => {
+    await showOnAndroid();
+    expect(screen.getByTestId("picture-clock-shade")).toBeTruthy();
+    await screen.unmount();
+    await showOnAndroid({ isClockOnLight: () => false });
+    expect(screen.queryByTestId("picture-clock-shade")).toBeNull();
+  });
+
+  test("iOS keeps its picture and its clock as they are", async () => {
+    stubReactNative({ OS: "ios" });
+    const setBarStyle = jest
+      .spyOn(StatusBar, "setBarStyle")
+      .mockImplementation(() => {});
+    await show({ isClockOnLight: () => true });
+    await scrollTo(PICTURE);
+    expect(setBarStyle).not.toHaveBeenCalledWith("dark-content");
+    expect(screen.queryByTestId("picture-clock-shade")).toBeNull();
+    setBarStyle.mockRestore();
   });
 
   test("the black fade makes way for the picture's color", async () => {

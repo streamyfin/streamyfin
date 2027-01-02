@@ -10,6 +10,7 @@ import { Text } from "@/components/common/Text";
 import { HourHeader } from "@/components/livetv/HourHeader";
 import { LiveTVGuideRow } from "@/components/livetv/LiveTVGuideRow";
 import { LIVE_TV_GUIDE_CHANNEL_COLUMN_WIDTH } from "@/constants/LiveTVGuide";
+import { useLiveTvTabsList } from "@/hooks/useLiveTvTabsList";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
@@ -25,6 +26,7 @@ export default function LiveTvGuidePage() {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const insets = useSafeAreaInsets();
+  const tabs = useLiveTvTabsList();
   const [date, _setDate] = useState<Date>(new Date());
   // The header and every channel row count from the start of this hour.
   const guideStart = useMemo(() => {
@@ -106,10 +108,12 @@ export default function LiveTvGuidePage() {
     <ScrollView
       nestedScrollEnabled
       contentInsetAdjustmentBehavior='automatic'
+      onScroll={tabs.onScroll}
       key={"home"}
       contentContainerStyle={{
         paddingLeft: insets.left,
         paddingRight: insets.right,
+        paddingTop: tabs.inset,
         paddingBottom: 16,
       }}
     >

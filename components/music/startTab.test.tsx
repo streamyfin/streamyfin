@@ -7,6 +7,7 @@ import { makeApi } from "@/test-utils/jellyfinApi";
 
 jest.mock("expo-router", () => ({
   useNavigation: () => ({ navigate: jest.fn() }),
+  useFocusEffect: () => {},
 }));
 jest.mock("react-i18next", () => {
   const t = (key: string) => key;

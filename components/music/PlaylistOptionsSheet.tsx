@@ -15,6 +15,7 @@ import { SheetView } from "@/components/common/SheetContent";
 import { Text } from "@/components/common/Text";
 import useRouter from "@/hooks/useAppRouter";
 import { useConfirmDelete } from "@/hooks/useConfirmDelete";
+import { useFavorite } from "@/hooks/useFavorite";
 import { useDeletePlaylist } from "@/hooks/usePlaylistMutations";
 import { useSheetOpenState } from "@/hooks/useSheetOpenState";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
@@ -25,13 +26,58 @@ interface Props {
   playlist: BaseItemDto | null;
   /** The playlist is gone. Without it, the sheet leaves the playlist's page. */
   onDeleted?: () => void;
+  /** Android's header keeps two buttons: what stands beside its menu on iOS is in here. */
+  hasFavorite?: boolean;
+  onShuffle?: () => void;
 }
+
+const ActionRow: React.FC<{
+  icon: React.ComponentProps<typeof Ionicons>["name"];
+  label: string;
+  onPress: () => void;
+}> = ({ icon, label, onPress }) => (
+  <>
+    <TouchableOpacity
+      accessibilityRole='button'
+      onPress={onPress}
+      className='flex-row items-center px-4 py-3.5'
+    >
+      <Ionicons name={icon} size={22} color='white' />
+      <Text className='ml-4 text-base'>{label}</Text>
+    </TouchableOpacity>
+    <View style={styles.separator} />
+  </>
+);
+
+const FavoriteRow: React.FC<{ playlist: BaseItemDto; close: () => void }> = ({
+  playlist,
+  close,
+}) => {
+  const { t } = useTranslation();
+  const { isFavorite, toggleFavorite } = useFavorite(playlist);
+  return (
+    <ActionRow
+      icon={isFavorite ? "heart" : "heart-outline"}
+      label={t(
+        isFavorite
+          ? "music.track_options.remove_from_favorites"
+          : "music.track_options.add_to_favorites",
+      )}
+      onPress={() => {
+        toggleFavorite();
+        close();
+      }}
+    />
+  );
+};
 
 export const PlaylistOptionsSheet: React.FC<Props> = ({
   open,
   setOpen,
   playlist,
   onDeleted,
+  hasFavorite = false,
+  onShuffle,
 }) => {
   const bottomSheetModalRef = useRef<BottomSheetModal>(null);
   const router = useRouter();
@@ -122,6 +168,19 @@ export const PlaylistOptionsSheet: React.FC<Props> = ({
     >
       <SheetView>
         <View className='flex-col rounded-xl overflow-hidden bg-neutral-800'>
+          {onShuffle && (
+            <ActionRow
+              icon='shuffle'
+              label={t("player.shuffle")}
+              onPress={() => {
+                setOpen(false);
+                onShuffle();
+              }}
+            />
+          )}
+          {hasFavorite && (
+            <FavoriteRow playlist={playlist} close={() => setOpen(false)} />
+          )}
           <TouchableOpacity
             accessibilityRole='button'
             onPress={handleDeletePlaylist}
@@ -158,7 +217,7 @@ export const PlaylistOptionsSheet: React.FC<Props> = ({
   );
 };
 
-const _styles = StyleSheet.create({
+const styles = StyleSheet.create({
   separator: {
     height: StyleSheet.hairlineWidth,
     backgroundColor: "#404040",

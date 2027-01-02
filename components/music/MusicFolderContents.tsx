@@ -22,6 +22,7 @@ import { TrackOptionsSheets } from "@/components/music/TrackOptionsSheets";
 import { Colors } from "@/constants/Colors";
 import { MUSIC_FOLDER_LETTERS_MIN } from "@/constants/Music";
 import { useChipTabsInset } from "@/hooks/useChipTabsInset";
+import { useClearHeader } from "@/hooks/useClearHeader";
 import { useIncludeSubfolders } from "@/hooks/useIncludeSubfolders";
 import { useLetterJump } from "@/hooks/useLetterJump";
 import { useMusicPlayQueue } from "@/hooks/useMusicPlayQueue";
@@ -53,14 +54,17 @@ interface Props {
 /** A music folder as it is on disk: its subfolders, then its songs. */
 export const MusicFolderContents: React.FC<Props> = ({
   folderId,
-  topInset = 0,
+  topInset: chipsInset = 0,
 }) => {
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
   const bottomInset = useAdjustedListBottomInset();
   const insets = useSafeAreaInsets();
   // iOS insets the list under its transparent header, so its top is above 0.
-  const headerInset = useChipTabsInset().top;
+  const headerBottom = useChipTabsInset().top;
+  const headerInset = Platform.OS === "ios" ? headerBottom : 0;
+  const header = useClearHeader();
+  const topInset = header.inset + chipsInset;
   const { t } = useTranslation();
   const includeSubfolders = useIncludeSubfolders();
   const [selectedTrack, setSelectedTrack] = useState<BaseItemDto | null>(null);
@@ -224,6 +228,7 @@ export const MusicFolderContents: React.FC<Props> = ({
           paddingRight: hasLetters ? insets.right + LETTERS_GAP : 0,
         }}
         scrollIndicatorInsets={{ top: topInset }}
+        onScroll={header.onScroll}
         refreshControl={
           <RefreshControl
             refreshing={false}

@@ -22,6 +22,7 @@ jest.mock("expo-router", () => ({
   Stack: { Screen: () => null },
   useLocalSearchParams: () => ({ type: "Movie" }),
   useNavigation: () => ({ setOptions: mockSetOptions }),
+  useFocusEffect: () => {},
 }));
 jest.mock("@shopify/flash-list", () => {
   const { Text } = jest.requireActual("react-native");

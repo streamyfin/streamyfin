@@ -32,6 +32,13 @@ import {
   LegacyPressable as Pressable,
   type LegacyPressableProps as PressableProps,
 } from "react-native-gesture-handler";
+import { Colors } from "@/constants/Colors";
+import {
+  HEADER_FILL,
+  HEADER_RIPPLE_ALPHA,
+  HEADER_TOUCH_TARGET,
+} from "@/constants/Header";
+import { withAlpha } from "@/utils/color";
 
 /**
  * Render every header icon at this size. Icon fonts share a common em square,
@@ -56,21 +63,78 @@ const HEADER_BUTTON_GAP = 16;
 /** Grows the icon box to the 44pt minimum touch target from Apple's HIG. */
 const HEADER_HIT_SLOP = 10;
 
+/** Grows a fill to the touch target around it, which ends where the next one's starts. */
+const FILL_HIT_SLOP = (HEADER_TOUCH_TARGET - HEADER_FILL.size) / 2;
+
 /**
- * Gap between a `headerLeft` button and the title on Android.
+ * The fill behind a header button on Android, as large as the button: its
+ * header is clear, and white glyphs would be lost on what passes under them.
+ * Nothing on iOS, which draws its glass, nor on a TV.
  *
  * React Navigation renders the Android title as a *sibling inside* the
  * headerLeft view, and react-native-screens clears the Toolbar's own
- * `contentInsetStartWithNavigation` when a left subview is present — so the gap
- * has to come from JS. iOS mounts the title in a separate centre view and needs
- * nothing.
+ * `contentInsetStartWithNavigation` when a left subview is present, so the gap
+ * to the title has to come from here. iOS mounts the title in a separate centre
+ * view and needs nothing.
  */
-const ANDROID_TITLE_GAP = 16;
+export const headerFill = ({
+  leading = false,
+  text = false,
+} = {}): ViewStyle | null =>
+  Platform.OS === "android" && !Platform.isTV
+    ? {
+        height: HEADER_FILL.size,
+        // No slop beside a word, so a short one is as wide as the target.
+        minWidth: text ? HEADER_TOUCH_TARGET : HEADER_FILL.size,
+        paddingHorizontal: text ? HEADER_FILL.textInset : 0,
+        marginRight: leading ? HEADER_FILL.titleGap : 0,
+        borderRadius: HEADER_FILL.size / 2,
+        backgroundColor: Colors.surfaceRaised,
+        alignItems: "center",
+        justifyContent: "center",
+      }
+    : null;
+
+/**
+ * How a header button is pressed on Android: where, and the ripple on its
+ * fill. Undefined where the system draws the header's buttons.
+ */
+export const headerPress = ({
+  text = false,
+} = {}): Pick<PressableProps, "hitSlop" | "android_ripple"> | undefined =>
+  headerFill()
+    ? {
+        hitSlop: {
+          // A word's fill is at least as wide as the target by itself.
+          left: text ? 0 : FILL_HIT_SLOP,
+          right: text ? 0 : FILL_HIT_SLOP,
+          top: FILL_HIT_SLOP,
+          bottom: FILL_HIT_SLOP,
+        },
+        // On the fill, which gives it its shape: in the foreground it would be square.
+        android_ripple: {
+          color: withAlpha(Colors.white, HEADER_RIPPLE_ALPHA),
+        },
+      }
+    : undefined;
+
+/**
+ * Whether the header ends with two buttons at most: the page's first, and a
+ * "..." with the rest of them in its menu. Material's rule, on Android only.
+ */
+export const headerKeepsTwo = (): boolean => headerFill() !== null;
+
+/** The box of a glyph that opens a menu, as large as a `HeaderButton`'s. */
+export const HeaderGlyph: React.FC<PropsWithChildren> = ({ children }) => (
+  <View style={{ height: HEADER_ICON_SIZE, width: HEADER_ICON_SIZE }}>
+    {children}
+  </View>
+);
 
 export interface HeaderButtonProps extends Omit<PressableProps, "style"> {
   /**
-   * `"left"` adds the Android-only gap before the title. Defaults to
-   * `"right"`, which needs no compensation on either platform.
+   * `"left"` has the gap before the title on Android. Defaults to `"right"`.
+   * The same on iOS.
    */
   placement?: "left" | "right";
   /**
@@ -97,6 +161,7 @@ export const HeaderButton: React.FC<PropsWithChildren<HeaderButtonProps>> = ({
 }) => (
   <Pressable
     hitSlop={HEADER_HIT_SLOP}
+    {...headerPress({ text: variant === "text" })}
     style={[
       {
         height: HEADER_ICON_SIZE,
@@ -105,11 +170,8 @@ export const HeaderButton: React.FC<PropsWithChildren<HeaderButtonProps>> = ({
         alignItems: "center",
         justifyContent: "center",
         paddingHorizontal: variant === "text" ? HEADER_INSET : 0,
-        marginRight:
-          placement === "left" && Platform.OS === "android"
-            ? ANDROID_TITLE_GAP
-            : 0,
       },
+      headerFill({ leading: placement === "left", text: variant === "text" }),
       style,
     ]}
     {...props}
@@ -139,6 +201,8 @@ export const HeaderButtonGroup: React.FC<PropsWithChildren<ViewProps>> = ({
   ...props
 }) => {
   const isAlone = Children.toArray(children).length < 2;
+  // Each fill has its own ends, the group adds none.
+  const isFilled = headerFill() !== null;
 
   return (
     <View
@@ -146,8 +210,8 @@ export const HeaderButtonGroup: React.FC<PropsWithChildren<ViewProps>> = ({
         {
           flexDirection: "row",
           alignItems: "center",
-          gap: HEADER_BUTTON_GAP,
-          paddingHorizontal: isAlone ? 0 : HEADER_INSET,
+          gap: isFilled ? HEADER_FILL.gap : HEADER_BUTTON_GAP,
+          paddingHorizontal: isAlone || isFilled ? 0 : HEADER_INSET,
         },
         style,
       ]}

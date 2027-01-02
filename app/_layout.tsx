@@ -31,6 +31,7 @@ import { PendingAccountSaveModal } from "@/components/PendingAccountSaveModal";
 import { ServerMessageNotice } from "@/components/ServerMessageNotice";
 import { SeerrAutoLogin } from "@/components/seerr/SeerrAutoLogin";
 import { SyncPlayPlaybackBridge } from "@/components/syncplay/SyncPlayPlaybackBridge";
+import { HEADER_TRANSPARENT } from "@/constants/Header";
 import { TV_LAUNCH_BACKGROUND_COLOR } from "@/constants/TVLaunch";
 import { TOAST_MAX_FONT_SCALE } from "@/constants/Values";
 import { ActionSheetInsets } from "@/hooks/useActionSheet";
@@ -421,7 +422,7 @@ function Layout() {
                                               headerShown: true,
                                               title: "",
                                               headerTransparent:
-                                                Platform.OS === "ios",
+                                                HEADER_TRANSPARENT,
                                             }}
                                           />
                                           <Stack.Screen name='+not-found' />
